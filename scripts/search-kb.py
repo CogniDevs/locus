@@ -205,7 +205,7 @@ def collect_docs() -> list[SearchDoc]:
         rel_link = match.group(2) if match else ""
         doc_path = (index_path.parent / rel_link).resolve() if rel_link else None
         body_text = _read_head(doc_path, max_lines=40) if doc_path and doc_path.is_file() else ""
-        compact_target = f"docs/{rel_link.lstrip('./')}" if rel_link else "docs/INDEX.md"
+        compact_target = f"docs/{rel_link.removeprefix('./')}" if rel_link else "docs/INDEX.md"
         docs.append(
             SearchDoc(
                 scope="docs",
@@ -297,7 +297,9 @@ def collect_journal(terms: list[str], max_daily: int = 180) -> list[SearchDoc]:
             snippets = [
                 l.strip()
                 for l in lines[1:]
-                if l.strip() and l.strip() != keywords_line and any(t in l.lower() for t in terms)
+                if l.strip()
+                and l.strip() != keywords_line
+                and any((t in l.lower()) or (len(t) >= 4 and t[:4] in l.lower()) for t in terms)
             ][:2]
             is_summary = j_file.name.upper() == "SUMMARY.MD"
             date_label = f"{j_file.parent.name} SUMMARY" if is_summary else j_file.stem

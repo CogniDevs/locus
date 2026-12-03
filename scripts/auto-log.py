@@ -78,16 +78,19 @@ def append_journal_entry(
 
     body_lines = _format_structured_lines(bullets, decisions=decisions, gotchas=gotchas, verified=verified)
 
-    if re.search(rf"(?m)^{re.escape(heading_line)}\s*$", existing):
-        new_lines = [l for l in body_lines if l not in existing]
+    m = re.search(rf"(?m)^{re.escape(heading_line)}\s*$", existing)
+    if m:
+        idx = m.start()
+        next_h = existing.find("\n## ", idx + len(heading_line))
+        sec_text = existing[idx:next_h] if next_h != -1 else existing[idx:]
+        new_lines = [l for l in body_lines if l not in sec_text]
         if not new_lines:
             return journal_file
         addition = "\n".join(new_lines)
-        updated = existing.rstrip() + "\n" + addition + "\n"
-        idx = existing.find(heading_line)
-        next_h = existing.find("\n## ", idx + len(heading_line))
         if next_h != -1:
             updated = existing[:next_h].rstrip() + "\n" + addition + "\n\n" + existing[next_h:].lstrip("\n")
+        else:
+            updated = existing.rstrip() + "\n" + addition + "\n"
         journal_file.write_text(updated, encoding="utf-8")
         return journal_file
 

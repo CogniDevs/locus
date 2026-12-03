@@ -23,15 +23,7 @@ CORE_PATTERNS = (
     "examples/*.md",
     "hubs/_template.md",
     "docs/auto-save-hooks.md",
-    "skills/meta/onboard/SKILL.md",
-    "skills/meta/distill-session/SKILL.md",
-    "skills/engineering/preflight/SKILL.md",
-    "skills/engineering/code-review/SKILL.md",
-    "skills/engineering/diagnosing-bugs/SKILL.md",
-    "skills/engineering/git-discipline/SKILL.md",
-    "skills/engineering/release-notes/SKILL.md",
-    "skills/engineering/research/SKILL.md",
-    "skills/writing/humanizer/SKILL.md",
+    "skills/*/*/SKILL.md",
 )
 
 

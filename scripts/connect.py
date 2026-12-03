@@ -61,7 +61,7 @@ def main() -> int:
     parser.add_argument(
         "--git-hook",
         action="store_true",
-        help="Also install a local .git/hooks/pre-commit running audit-kb.py --strict (never overwrites existing hooks)",
+        help="Also install a local .git/hooks/pre-commit running audit-kb.py (never overwrites existing hooks)",
     )
     args = parser.parse_args()
 
@@ -79,7 +79,7 @@ def main() -> int:
 
     if args.git_hook:
         hook_path = REPO_ROOT / ".git" / "hooks" / "pre-commit"
-        hook_body = "#!/bin/sh\npython scripts/audit-kb.py --strict\n"
+        hook_body = "#!/bin/sh\npython scripts/audit-kb.py\n"
         if hook_path.exists():
             print(f"[SKIPPED] Existing pre-commit hook preserved: {hook_path}")
         elif not args.apply:

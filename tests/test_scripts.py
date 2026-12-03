@@ -98,6 +98,61 @@ class LocusScriptsTest(unittest.TestCase):
             self.assertIn("**Gotchas / Corrections**:", txt3)
             self.assertIn("**Verified**:", txt3)
 
+    def test_auto_log_two_topics_preserve_headers_and_exact_heading(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        auto_log = importlib.import_module("auto-log")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            auto_log.append_journal_entry(
+                tmp_root,
+                "Auth Flow",
+                ["Flow item"],
+                date_str="2026-12-04",
+                decisions=["Flow decision"],
+            )
+            auto_log.append_journal_entry(
+                tmp_root,
+                "Auth",
+                ["Base item"],
+                date_str="2026-12-04",
+                decisions=["Base decision"],
+            )
+            p = auto_log.append_journal_entry(
+                tmp_root,
+                "Auth",
+                ["Extra base item"],
+                date_str="2026-12-04",
+            )
+            txt = p.read_text(encoding="utf-8")
+            self.assertEqual(txt.count("**Decisions & Rationale**:"), 2)
+            auth_pos = txt.index("## Auth\n")
+            self.assertGreater(txt.index("Extra base item"), auth_pos)
+
+    def test_audit_catches_secret_and_broken_link(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        audit_kb = importlib.import_module("audit-kb")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            (tmp_root / "knowledge" / "cards").mkdir(parents=True)
+            (tmp_root / "knowledge" / "cards" / "bad.md").write_text(
+                "# Bad\n\nSee [missing](./missing.md) and ghp_RealLookingSecretToken1234567890.\n",
+                encoding="utf-8",
+            )
+            (tmp_root / "knowledge" / "cards" / "ok.md").write_text(
+                "# OK\n\nPlaceholder ghp_example12345678901234567890.\n",
+                encoding="utf-8",
+            )
+            secrets = audit_kb.audit_secrets(tmp_root)
+            self.assertEqual(len(secrets), 1)
+            self.assertIn("bad.md", secrets[0])
+            _, _, link_errs = audit_kb.audit_markdown_links(tmp_root)
+            self.assertEqual(len(link_errs), 1)
+            self.assertIn("./missing.md", link_errs[0])
+
     def test_add_locus_creates_and_prevents_duplicates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_root = Path(tmp)
