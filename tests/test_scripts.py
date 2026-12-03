@@ -1,0 +1,82 @@
+"""Lightweight stdlib unit tests for Locus scripts (audit-kb, search-kb, add-locus, connect, auto-log)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+
+
+def _run(script_name: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPTS_DIR / script_name), *args],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+
+
+class LocusScriptsTest(unittest.TestCase):
+    def test_audit_strict_passes(self) -> None:
+        res = _run("audit-kb.py", "--strict")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("PASS:", res.stdout)
+
+    def test_search_compact_and_budget(self) -> None:
+        res = _run("search-kb.py", "tiered review", "--compact", "--budget", "220")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("tiered-review-gates.md", res.stdout)
+
+    def test_search_timeline_empty_json_and_invalid_input(self) -> None:
+        ok = _run("search-kb.py", "--timeline", "2026-12-03", "--json")
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        payload = json.loads(ok.stdout)
+        self.assertEqual(payload["timeline"], [])
+
+        bad = _run("search-kb.py", "--timeline", "not-a-date")
+        self.assertNotEqual(bad.returncode, 0)
+
+    def test_connect_dry_run_lists_all_targets(self) -> None:
+        res = _run("connect.py", "--target", "all")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        for label in ("Antigravity / Gemini", "Claude Code", "OpenAI Codex", "OpenCode"):
+            self.assertIn(label, res.stdout)
+
+    def test_auto_log_and_add_locus_in_temp_dir(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        auto_log = importlib.import_module("auto-log")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            p1 = auto_log.append_journal_entry(
+                tmp_root,
+                "Test Topic",
+                ["First bullet"],
+                keywords="alpha, beta",
+                date_str="2026-12-04",
+            )
+            p2 = auto_log.append_journal_entry(
+                tmp_root,
+                "Test Topic",
+                ["First bullet", "Second bullet"],
+                keywords="alpha, beta",
+                date_str="2026-12-04",
+            )
+            self.assertEqual(p1, p2)
+            txt = p1.read_text(encoding="utf-8")
+            self.assertEqual(txt.count("## Test Topic"), 1)
+            self.assertEqual(txt.count("First bullet"), 1)
+            self.assertIn("Second bullet", txt)
+
+
+if __name__ == "__main__":
+    unittest.main()

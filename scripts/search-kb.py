@@ -332,6 +332,16 @@ def render_timeline(target: str, window: int = 3, as_json: bool = False) -> int:
         (p for p in journal_dir.rglob("*.md") if re.match(r"^\d{4}-\d{2}-\d{2}$", p.stem)),
         key=lambda p: p.stem,
     )
+    exact = next((p for p in daily_files if p.stem == stem or (stem and stem in p.as_posix())), None)
+    if exact is None:
+        try:
+            target_date = datetime.date.fromisoformat(stem)
+        except ValueError:
+            print(f"Invalid --timeline target '{target}'. Expected YYYY-MM-DD or daily journal path.", file=sys.stderr)
+            return 1
+    else:
+        target_date = datetime.date.fromisoformat(exact.stem)
+
     if not daily_files:
         if as_json:
             print(json.dumps({"anchor": stem, "timeline": []}, ensure_ascii=False, indent=2))
@@ -339,17 +349,14 @@ def render_timeline(target: str, window: int = 3, as_json: bool = False) -> int:
             print("No dated journal entries found.")
         return 0
 
-    anchor_idx = next((i for i, p in enumerate(daily_files) if p.stem == stem or (stem and stem in p.as_posix())), None)
-    if anchor_idx is None:
-        try:
-            target_date = datetime.date.fromisoformat(stem)
-        except ValueError:
-            print(f"Invalid --timeline target '{target}'. Expected YYYY-MM-DD or daily journal path.", file=sys.stderr)
-            return 1
-        anchor_idx = min(
+    anchor_idx = (
+        daily_files.index(exact)
+        if exact is not None
+        else min(
             range(len(daily_files)),
             key=lambda i: abs((datetime.date.fromisoformat(daily_files[i].stem) - target_date).days),
         )
+    )
 
     start = max(0, anchor_idx - window)
     end = min(len(daily_files), anchor_idx + window + 1)
