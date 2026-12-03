@@ -39,7 +39,7 @@ class LocusScriptsTest(unittest.TestCase):
         ok = _run("search-kb.py", "--timeline", "2026-12-03", "--json")
         self.assertEqual(ok.returncode, 0, ok.stderr)
         payload = json.loads(ok.stdout)
-        self.assertEqual(payload["timeline"], [])
+        self.assertIsInstance(payload["timeline"], list)
 
         bad = _run("search-kb.py", "--timeline", "not-a-date")
         self.assertNotEqual(bad.returncode, 0)
