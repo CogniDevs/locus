@@ -268,15 +268,18 @@ def collect_inbox() -> list[SearchDoc]:
     return docs
 
 
-def collect_journal(terms: list[str]) -> list[SearchDoc]:
+def collect_journal(terms: list[str], max_daily: int = 180) -> list[SearchDoc]:
     journal_dir = REPO_ROOT / "journal"
     if not journal_dir.is_dir():
         return []
-    files = sorted(journal_dir.rglob("*.md"), key=lambda p: p.name, reverse=True)
+    all_md = [p for p in journal_dir.rglob("*.md") if p.name.upper() != "README.MD"]
+    summaries = sorted((p for p in all_md if p.name.upper() == "SUMMARY.MD"), key=lambda p: p.parent.name, reverse=True)
+    dailies = sorted((p for p in all_md if p.name.upper() != "SUMMARY.MD"), key=lambda p: p.name, reverse=True)
+    if max_daily > 0:
+        dailies = dailies[:max_daily]
+    files = summaries + dailies
     docs: list[SearchDoc] = []
     for j_file in files:
-        if j_file.name.upper() == "README.MD":
-            continue
         text = j_file.read_text(encoding="utf-8", errors="replace")
         sections = re.split(r"(?m)^(?=##\s+)", text)
         rel = j_file.relative_to(REPO_ROOT).as_posix()
@@ -402,6 +405,7 @@ def main() -> int:
     parser.add_argument("--timeline", default="", help="Show chronological journal neighbors around a YYYY-MM-DD date or path")
     parser.add_argument("--window", type=int, default=3, help="Number of neighbor days on each side for --timeline (default: 3)")
     parser.add_argument("--budget", type=int, default=0, help="Optional max output character budget (0 = unlimited)")
+    parser.add_argument("--all-journal", action="store_true", help="Scan all daily journal files (default caps daily logs at 180 + all SUMMARY.md)")
     parser.add_argument("--json", action="store_true", help="Output structured JSON")
     args = parser.parse_args()
 
@@ -423,7 +427,7 @@ def main() -> int:
         "docs": collect_docs,
         "skills": collect_skills,
         "inbox": collect_inbox,
-        "journal": lambda: collect_journal(terms),
+        "journal": lambda: collect_journal(terms, max_daily=0 if args.all_journal else 180),
     }
 
     results_by_scope: dict[str, list[tuple[float, SearchDoc]]] = {}
