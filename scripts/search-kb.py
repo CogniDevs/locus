@@ -184,6 +184,7 @@ def collect_knowledge(domain_filter: str = "", active_only: bool = False) -> lis
                     "domain": domain,
                     "status": status,
                     "superseded_by": superseded_by,
+                    "related": entry.get("related", []),
                 },
             )
         )
@@ -405,6 +406,7 @@ def main() -> int:
     parser.add_argument("--timeline", default="", help="Show chronological journal neighbors around a YYYY-MM-DD date or path")
     parser.add_argument("--window", type=int, default=3, help="Number of neighbor days on each side for --timeline (default: 3)")
     parser.add_argument("--budget", type=int, default=0, help="Optional max output character budget (0 = unlimited)")
+    parser.add_argument("--with-related", action="store_true", help="Include 1-hop related knowledge cards for top hits")
     parser.add_argument("--all-journal", action="store_true", help="Scan all daily journal files (default caps daily logs at 180 + all SUMMARY.md)")
     parser.add_argument("--json", action="store_true", help="Output structured JSON")
     args = parser.parse_args()
@@ -454,6 +456,25 @@ def main() -> int:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
 
+    related_lines: list[str] = []
+    if args.with_related and "knowledge" in results_by_scope:
+        all_k = collect_knowledge(args.domain, args.active_only)
+        by_id = {str((d.raw or {}).get("id", "")): d for d in all_k if (d.raw or {}).get("id")}
+        shown_ids = {str((d.raw or {}).get("id", "")) for _, d in results_by_scope["knowledge"]}
+        seen_rel: set[str] = set()
+        for _, d in results_by_scope["knowledge"]:
+            for rid in (d.raw or {}).get("related", []):
+                if rid in shown_ids or rid in seen_rel or rid not in by_id:
+                    continue
+                seen_rel.add(rid)
+                rd = by_id[rid]
+                rraw = rd.raw or {}
+                related_lines.append(f"- [related] [{rid}] {rraw.get('title')} -> {rraw.get('file')}")
+                if len(related_lines) >= 3:
+                    break
+            if len(related_lines) >= 3:
+                break
+
     if not results_by_scope:
         print(f"No matches in Locus for: {' '.join(terms)}")
         return 0
@@ -479,6 +500,11 @@ def main() -> int:
             section_lines.append(line)
             used_chars += len(line) + 1
         out_chunks.append("\n".join(section_lines))
+
+    if related_lines and not budget_exhausted:
+        rel_block = "\n".join(["## related (1-hop)", *related_lines])
+        if args.budget <= 0 or used_chars + len(rel_block) <= args.budget:
+            out_chunks.append(rel_block)
 
     print("\n".join(out_chunks))
     return 0

@@ -58,6 +58,11 @@ def main() -> int:
         help="Which global config(s) to update",
     )
     parser.add_argument("--apply", action="store_true", help="Write changes to disk (default is dry-run preview)")
+    parser.add_argument(
+        "--git-hook",
+        action="store_true",
+        help="Also install a local .git/hooks/pre-commit running audit-kb.py --strict (never overwrites existing hooks)",
+    )
     args = parser.parse_args()
 
     targets = get_target_paths(Path.home(), args.target)
@@ -71,6 +76,18 @@ def main() -> int:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(updated, encoding="utf-8")
             print(f"[APPLIED] Updated {label}: {path}")
+
+    if args.git_hook:
+        hook_path = REPO_ROOT / ".git" / "hooks" / "pre-commit"
+        hook_body = "#!/bin/sh\npython scripts/audit-kb.py --strict\n"
+        if hook_path.exists():
+            print(f"[SKIPPED] Existing pre-commit hook preserved: {hook_path}")
+        elif not args.apply:
+            print(f"[DRY-RUN] Would install pre-commit hook: {hook_path}")
+        else:
+            hook_path.parent.mkdir(parents=True, exist_ok=True)
+            hook_path.write_text(hook_body, encoding="utf-8")
+            print(f"[APPLIED] Installed pre-commit hook: {hook_path}")
 
     if not args.apply:
         print("\nPreview block:\n" + block)

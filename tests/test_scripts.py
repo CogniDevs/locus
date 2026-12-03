@@ -35,6 +35,12 @@ class LocusScriptsTest(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("tiered-review-gates.md", res.stdout)
 
+    def test_search_with_related_expands_1hop(self) -> None:
+        res = _run("search-kb.py", "progressive disclosure", "--scope", "knowledge", "--limit", "1", "--compact", "--with-related")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("## related (1-hop)", res.stdout)
+        self.assertIn("context-economy.md", res.stdout)
+
     def test_search_timeline_empty_json_and_invalid_input(self) -> None:
         ok = _run("search-kb.py", "--timeline", "2026-12-03", "--json")
         self.assertEqual(ok.returncode, 0, ok.stderr)
