@@ -1,3 +1,5 @@
+**English** | [Русский](README.ru.md)
+
 # Locus
 
 A portable, Git-first **Memory Palace** for AI coding agents (Antigravity, Claude Code, OpenAI Codex, Cursor, Windsurf).
