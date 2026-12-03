@@ -45,7 +45,12 @@ Locus separates knowledge into isolated layers (*Method of Loci*) instead of loa
    The agent follows `skills/meta/onboard/SKILL.md`, asks 5–6 short questions (language, stack, commit style, active projects), and populates `memory/user-profile.md`, `memory/user-preferences.md`, and your first room in `hubs/`.
 
 4. **Connect globally (optional)**:
-   Reference your local `Locus` path from your global agent config (`~/.gemini/GEMINI.md` or `~/.claude/CLAUDE.md`). External project repos stay completely unaware of `Locus` (**One-Way Visibility**).
+   Preview and attach this Locus to `~/.gemini/GEMINI.md` and `~/.claude/CLAUDE.md` with one command:
+   ```bash
+   python scripts/connect.py           # dry-run preview
+   python scripts/connect.py --apply   # apply global pointer
+   ```
+   External project repos stay completely unaware of `Locus` (**One-Way Visibility**). See [`examples/`](./examples/README.md) for a populated sample room, card, and journal entry.
 
 ---
 

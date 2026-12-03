@@ -21,5 +21,6 @@ Run when a user clones `Locus` for the first time or asks to configure their Mem
 4. **Create First Room(s)**:
    - For each active project/domain mentioned, copy [`hubs/_template.md`](../../../hubs/_template.md) to `hubs/<slug>.md` and fill in stack, commands, and conventions.
    - Add a routing row in [`AGENTS.md`](../../../AGENTS.md) under `Progressive Disclosure`.
-5. **Remind Privacy**: Remind the user to keep their personal `Locus` remote **private** before logging real work notes or project details.
-6. **Final Audit**: Run `python scripts/audit-kb.py --lint` and confirm `PASS`.
+5. **Connect Globally (Optional)**: Offer to run `python scripts/connect.py --target all --apply` (preview first with `python scripts/connect.py`) so external project repos can query this Locus passively.
+6. **Remind Privacy**: Remind the user to keep their personal `Locus` remote **private** before logging real work notes or project details.
+7. **Final Audit**: Run `python scripts/audit-kb.py --lint` and confirm `PASS`.
