@@ -28,12 +28,45 @@ def _git_today_commits(repo_path: Path, day: str) -> list[str]:
     return [line.strip() for line in res.stdout.splitlines() if line.strip()]
 
 
+def _format_structured_lines(
+    bullets: list[str],
+    decisions: list[str] | None = None,
+    gotchas: list[str] | None = None,
+    verified: list[str] | None = None,
+) -> list[str]:
+    lines: list[str] = []
+    clean_bullets = [b.strip() for b in bullets if b.strip()]
+    clean_decisions = [d.strip() for d in (decisions or []) if d.strip()]
+    clean_gotchas = [g.strip() for g in (gotchas or []) if g.strip()]
+    clean_verified = [v.strip() for v in (verified or []) if v.strip()]
+
+    if clean_decisions or clean_gotchas or clean_verified:
+        if clean_decisions:
+            lines.append("- **Decisions & Rationale**:")
+            lines.extend(f"  - {d}" for d in clean_decisions)
+        if clean_bullets:
+            lines.append("- **Changes**:")
+            lines.extend(f"  - {b}" for b in clean_bullets)
+        if clean_gotchas:
+            lines.append("- **Gotchas / Corrections**:")
+            lines.extend(f"  - {g}" for g in clean_gotchas)
+        if clean_verified:
+            lines.append("- **Verified**:")
+            lines.extend(f"  - {v}" for v in clean_verified)
+    else:
+        lines.extend(f"- {b}" for b in clean_bullets)
+    return lines
+
+
 def append_journal_entry(
     repo_root: Path,
     topic: str,
     bullets: list[str],
     keywords: str = "",
     date_str: str = "",
+    decisions: list[str] | None = None,
+    gotchas: list[str] | None = None,
+    verified: list[str] | None = None,
 ) -> Path:
     day = date_str or datetime.date.today().isoformat()
     month = day[:7]
@@ -43,28 +76,25 @@ def append_journal_entry(
     existing = journal_file.read_text(encoding="utf-8", errors="replace") if journal_file.is_file() else f"# {day}\n"
     heading_line = f"## {topic.strip()}"
 
+    body_lines = _format_structured_lines(bullets, decisions=decisions, gotchas=gotchas, verified=verified)
+
     if re.search(rf"(?m)^{re.escape(heading_line)}\s*$", existing):
-        # Append only new bullets under the existing section to avoid duplicates.
-        new_lines = [f"- {b.strip()}" for b in bullets if b.strip() and b.strip() not in existing]
+        new_lines = [l for l in body_lines if l not in existing]
         if not new_lines:
             return journal_file
-        pattern = re.compile(rf"(?m)(^{re.escape(heading_line)}\s*$)")
         addition = "\n".join(new_lines)
         updated = existing.rstrip() + "\n" + addition + "\n"
-        if pattern.search(existing):
-            idx = existing.find(heading_line)
-            next_h = existing.find("\n## ", idx + len(heading_line))
-            if next_h != -1:
-                updated = existing[:next_h].rstrip() + "\n" + addition + "\n\n" + existing[next_h:].lstrip("\n")
+        idx = existing.find(heading_line)
+        next_h = existing.find("\n## ", idx + len(heading_line))
+        if next_h != -1:
+            updated = existing[:next_h].rstrip() + "\n" + addition + "\n\n" + existing[next_h:].lstrip("\n")
         journal_file.write_text(updated, encoding="utf-8")
         return journal_file
 
     sec_lines = ["", heading_line]
     if keywords.strip():
         sec_lines.append(f"Keywords: {keywords.strip()}")
-    for b in bullets:
-        if b.strip():
-            sec_lines.append(f"- {b.strip()}")
+    sec_lines.extend(body_lines)
     updated = existing.rstrip() + "\n" + "\n".join(sec_lines) + "\n"
     journal_file.write_text(updated, encoding="utf-8")
     return journal_file
@@ -73,7 +103,10 @@ def append_journal_entry(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Auto-log milestones or git commits into journal/YYYY-MM/YYYY-MM-DD.md.")
     parser.add_argument("--topic", required=True, help="Section heading for this milestone")
-    parser.add_argument("--summary", action="append", default=[], help="Bullet point summary (repeatable)")
+    parser.add_argument("--summary", action="append", default=[], help="Change / outcome bullet (repeatable)")
+    parser.add_argument("--decision", action="append", default=[], help="Why this approach was chosen / rejected alternatives (repeatable)")
+    parser.add_argument("--gotcha", action="append", default=[], help="Pitfalls or user corrections encountered (repeatable)")
+    parser.add_argument("--verified", action="append", default=[], help="Commands/tests run and exact results (repeatable)")
     parser.add_argument("--keywords", default="", help="Comma-separated keywords for BM25 search")
     parser.add_argument("--from-git", default="", help="Optional git repo path to include today's commits automatically")
     parser.add_argument("--date", default="", help="Override date YYYY-MM-DD (default: today)")
@@ -93,11 +126,20 @@ def main() -> int:
         for c in commits:
             bullets.append(f"Commit: `{c}`")
 
-    if not any(b.strip() for b in bullets):
-        print("Provide at least one --summary or --from-git with today's commits.", file=sys.stderr)
+    if not any(x.strip() for x in (bullets + args.decision + args.gotcha + args.verified)):
+        print("Provide at least one --summary, --decision, --gotcha, --verified, or --from-git.", file=sys.stderr)
         return 1
 
-    target = append_journal_entry(REPO_ROOT, args.topic, bullets, keywords=args.keywords, date_str=day)
+    target = append_journal_entry(
+        REPO_ROOT,
+        args.topic,
+        bullets,
+        keywords=args.keywords,
+        date_str=day,
+        decisions=args.decision,
+        gotchas=args.gotcha,
+        verified=args.verified,
+    )
     print(f"Logged to {target.relative_to(REPO_ROOT).as_posix()}")
 
     if args.focus.strip():

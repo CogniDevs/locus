@@ -15,7 +15,7 @@ When the user corrects the agent ("wrong approach", "don't do X", "we do Y inste
 ## Protocol
 1. **Process Inbox (Optional)**: If `inbox/` contains raw notes, distill durable insights into `knowledge/` (atomic cards) or `docs/` (long-form guides), then delete the processed note or move it to `archive/`.
 2. **Update Active Focus**: Write a 3–5 line update to `memory/active-focus.md` summarizing the current milestone and next step.
-3. **Record Journal**: Append a `## <Topic>` section to `journal/YYYY-MM/YYYY-MM-DD.md` with a `Keywords: tag1, tag2, ...` line right under the heading (for fast `search-kb.py` lookup) and a concise bulleted summary.
+3. **Record Journal**: Append a `## <Topic>` section to `journal/YYYY-MM/YYYY-MM-DD.md` (directly or via `python scripts/auto-log.py`) with `Keywords: tag1, tag2, ...` and 4 concise blocks so future sessions recover full reasoning: `Decisions & Rationale` (why + rejected options), `Changes` (files/commits), `Gotchas / Corrections`, and `Verified` (commands + results).
 4. **Capture & Link Knowledge (Memory Palace / A-MEM Pattern)**:
    - Run `python scripts/search-kb.py "<keywords>" --scope knowledge --compact` first to see if a relevant locus already exists.
    - If an existing card covers the topic, update/enrich it rather than creating a duplicate; if a new finding invalidates an older card, mark the old entry in `knowledge/index.json` with `"status": "superseded"` and `"superseded_by": "<new-id>"` and add a note at the top of the old card.

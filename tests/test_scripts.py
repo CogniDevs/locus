@@ -77,6 +77,21 @@ class LocusScriptsTest(unittest.TestCase):
             self.assertEqual(txt.count("First bullet"), 1)
             self.assertIn("Second bullet", txt)
 
+            p3 = auto_log.append_journal_entry(
+                tmp_root,
+                "Structured Topic",
+                ["Updated file X"],
+                keywords="ctx",
+                date_str="2026-12-04",
+                decisions=["Chose stdlib over SQLite"],
+                gotchas=["Avoided duplicate entry"],
+                verified=["7/7 tests OK"],
+            )
+            txt3 = p3.read_text(encoding="utf-8")
+            self.assertIn("**Decisions & Rationale**:", txt3)
+            self.assertIn("**Gotchas / Corrections**:", txt3)
+            self.assertIn("**Verified**:", txt3)
+
     def test_add_locus_creates_and_prevents_duplicates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_root = Path(tmp)
