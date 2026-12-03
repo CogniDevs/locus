@@ -118,17 +118,21 @@ class LocusScriptsTest(unittest.TestCase):
                 ["Base item"],
                 date_str="2026-12-04",
                 decisions=["Base decision"],
+                verified=["Base test OK"],
             )
             p = auto_log.append_journal_entry(
                 tmp_root,
                 "Auth",
                 ["Extra base item"],
                 date_str="2026-12-04",
+                decisions=["Base decision 2"],
             )
             txt = p.read_text(encoding="utf-8")
             self.assertEqual(txt.count("**Decisions & Rationale**:"), 2)
             auth_pos = txt.index("## Auth\n")
             self.assertGreater(txt.index("Extra base item"), auth_pos)
+            # Ensure Base decision 2 was inserted inside Decisions & Rationale, BEFORE **Verified**:
+            self.assertLess(txt.index("Base decision 2", auth_pos), txt.index("**Verified**:", auth_pos))
 
     def test_audit_catches_secret_and_broken_link(self) -> None:
         sys.path.insert(0, str(SCRIPTS_DIR))

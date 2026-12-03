@@ -31,9 +31,15 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _collect_core_files(root: Path) -> dict[str, Path]:
+def _collect_core_files(root: Path, only: str = "all") -> dict[str, Path]:
+    patterns = CORE_PATTERNS
+    if only == "scripts":
+        patterns = ("scripts/*.py", "tests/test_scripts.py")
+    elif only == "skills":
+        patterns = ("skills/*/*/SKILL.md",)
+
     found: dict[str, Path] = {}
-    for pattern in CORE_PATTERNS:
+    for pattern in patterns:
         for p in sorted(root.glob(pattern)):
             if p.is_file():
                 found[p.relative_to(root).as_posix()] = p
@@ -46,9 +52,10 @@ def sync_from_source(
     apply: bool = False,
     backup: bool = True,
     show_diff: bool = False,
+    only: str = "all",
 ) -> dict[str, object]:
     """Compare and optionally sync core files from upstream_root into local_root without touching user data."""
-    upstream_files = _collect_core_files(upstream_root)
+    upstream_files = _collect_core_files(upstream_root, only=only)
     report: dict[str, object] = {"added": [], "updated": [], "unchanged": [], "diffs": {}}
 
     for rel, up_path in upstream_files.items():
@@ -86,12 +93,15 @@ def main() -> int:
     parser.add_argument("--branch", default="main", help="Upstream branch (default: main)")
     parser.add_argument("--apply", action="store_true", help="Apply core updates (default: dry-run)")
     parser.add_argument("--diff", action="store_true", help="Print unified diffs for modified core files so an agent can merge safely")
+    parser.add_argument("--only", choices=("all", "scripts", "skills"), default="all", help="Restrict sync scope (default: all)")
     parser.add_argument("--no-backup", action="store_true", help="Skip creating .pre-upgrade.bak files for modified core files")
     args = parser.parse_args()
 
     local_source = Path(args.upstream)
     if local_source.is_dir() and not (local_source / ".git").exists():
-        report = sync_from_source(REPO_ROOT, local_source.resolve(), apply=args.apply, backup=not args.no_backup, show_diff=args.diff)
+        report = sync_from_source(
+            REPO_ROOT, local_source.resolve(), apply=args.apply, backup=not args.no_backup, show_diff=args.diff, only=args.only
+        )
     else:
         with tempfile.TemporaryDirectory() as tmp:
             clone_dir = Path(tmp) / "upstream"
@@ -105,7 +115,9 @@ def main() -> int:
             if res.returncode != 0:
                 print(f"Failed to fetch upstream '{args.upstream}': {res.stderr.strip()}", file=sys.stderr)
                 return 1
-            report = sync_from_source(REPO_ROOT, clone_dir, apply=args.apply, backup=not args.no_backup, show_diff=args.diff)
+            report = sync_from_source(
+                REPO_ROOT, clone_dir, apply=args.apply, backup=not args.no_backup, show_diff=args.diff, only=args.only
+            )
 
     mode = "APPLIED" if args.apply else "DRY-RUN"
     print(f"[{mode}] Core sync against {args.upstream} (user data in memory/, journal/, hubs/, knowledge/, AGENTS.md untouched):")

@@ -58,6 +58,50 @@ def _format_structured_lines(
     return lines
 
 
+def _insert_into_section(
+    sec_text: str,
+    bullets: list[str],
+    decisions: list[str] | None = None,
+    gotchas: list[str] | None = None,
+    verified: list[str] | None = None,
+) -> str:
+    """Insert new bullets under matching structured block headers inside an existing section."""
+    block_specs = [
+        ("- **Decisions & Rationale**:", decisions or []),
+        ("- **Changes**:", bullets if (decisions or gotchas or verified or "- **Changes**:" in sec_text) else []),
+        ("- **Gotchas / Corrections**:", gotchas or []),
+        ("- **Verified**:", verified or []),
+    ]
+    lines = sec_text.splitlines()
+    any_structured = any(b[1] for b in block_specs)
+    if not any_structured:
+        for b in bullets:
+            item = f"- {b.strip()}"
+            if b.strip() and item not in sec_text:
+                lines.append(item)
+        return "\n".join(lines)
+
+    for header, items in block_specs:
+        clean_items = [f"  - {x.strip()}" for x in items if x.strip() and f"  - {x.strip()}" not in sec_text]
+        if not clean_items:
+            continue
+        if header in lines:
+            h_idx = lines.index(header)
+            insert_at = h_idx + 1
+            while insert_at < len(lines) and (lines[insert_at].startswith("  ") or not lines[insert_at].strip()):
+                if lines[insert_at].startswith("- **"):
+                    break
+                insert_at += 1
+            # Insert right after the last indented bullet of this block (before any trailing blank lines).
+            while insert_at > h_idx + 1 and not lines[insert_at - 1].strip():
+                insert_at -= 1
+            lines[insert_at:insert_at] = clean_items
+        else:
+            lines.append(header)
+            lines.extend(clean_items)
+    return "\n".join(lines)
+
+
 def append_journal_entry(
     repo_root: Path,
     topic: str,
@@ -76,23 +120,24 @@ def append_journal_entry(
     existing = journal_file.read_text(encoding="utf-8", errors="replace") if journal_file.is_file() else f"# {day}\n"
     heading_line = f"## {topic.strip()}"
 
-    body_lines = _format_structured_lines(bullets, decisions=decisions, gotchas=gotchas, verified=verified)
-
     m = re.search(rf"(?m)^{re.escape(heading_line)}\s*$", existing)
     if m:
         idx = m.start()
         next_h = existing.find("\n## ", idx + len(heading_line))
         sec_text = existing[idx:next_h] if next_h != -1 else existing[idx:]
-        new_lines = [l for l in body_lines if l not in sec_text]
-        if not new_lines:
+        updated_sec = _insert_into_section(
+            sec_text.rstrip(), bullets, decisions=decisions, gotchas=gotchas, verified=verified
+        )
+        if updated_sec == sec_text.rstrip():
             return journal_file
-        addition = "\n".join(new_lines)
         if next_h != -1:
-            updated = existing[:next_h].rstrip() + "\n" + addition + "\n\n" + existing[next_h:].lstrip("\n")
+            updated = existing[:idx] + updated_sec + "\n\n" + existing[next_h:].lstrip("\n")
         else:
-            updated = existing.rstrip() + "\n" + addition + "\n"
+            updated = existing[:idx] + updated_sec + "\n"
         journal_file.write_text(updated, encoding="utf-8")
         return journal_file
+
+    body_lines = _format_structured_lines(bullets, decisions=decisions, gotchas=gotchas, verified=verified)
 
     sec_lines = ["", heading_line]
     if keywords.strip():
