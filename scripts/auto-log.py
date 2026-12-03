@@ -73,16 +73,23 @@ def _insert_into_section(
         ("- **Verified**:", verified or []),
     ]
     lines = sec_text.splitlines()
+    existing_lines = {l.strip() for l in lines}
     any_structured = any(b[1] for b in block_specs)
     if not any_structured:
         for b in bullets:
             item = f"- {b.strip()}"
-            if b.strip() and item not in sec_text:
+            if b.strip() and item not in existing_lines:
                 lines.append(item)
+                existing_lines.add(item)
         return "\n".join(lines)
 
     for header, items in block_specs:
-        clean_items = [f"  - {x.strip()}" for x in items if x.strip() and f"  - {x.strip()}" not in sec_text]
+        clean_items: list[str] = []
+        for x in items:
+            item = f"  - {x.strip()}"
+            if x.strip() and item.strip() not in existing_lines:
+                clean_items.append(item)
+                existing_lines.add(item.strip())
         if not clean_items:
             continue
         if header in lines:

@@ -157,6 +157,45 @@ class LocusScriptsTest(unittest.TestCase):
             self.assertEqual(len(link_errs), 1)
             self.assertIn("./missing.md", link_errs[0])
 
+    def test_audit_index_shims_and_upgrade_only_scripts(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        audit_kb = importlib.import_module("audit-kb")
+        upgrade = importlib.import_module("upgrade-locus")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            (tmp_root / "knowledge" / "cards").mkdir(parents=True)
+            (tmp_root / "knowledge" / "cards" / "orphan.md").write_text("# Orphan\n", encoding="utf-8")
+            (tmp_root / "knowledge" / "cards" / "a.md").write_text("# A\n", encoding="utf-8")
+            (tmp_root / "knowledge" / "index.json").write_text(
+                json.dumps([{"id": "card-a", "file": "knowledge/cards/a.md", "related": ["card-missing"]}]),
+                encoding="utf-8",
+            )
+            _, idx_errs, _ = audit_kb.audit_index(tmp_root)
+            self.assertTrue(any("card-missing" in e for e in idx_errs))
+            self.assertTrue(any("orphan.md" in e for e in idx_errs))
+
+            (tmp_root / "CLAUDE.md").write_text("\n".join(["line"] * 10), encoding="utf-8")
+            _, shim_errs = audit_kb.audit_instruction_shims(tmp_root)
+            self.assertTrue(any("CLAUDE.md" in e for e in shim_errs))
+
+        with tempfile.TemporaryDirectory() as tmp_loc, tempfile.TemporaryDirectory() as tmp_up:
+            loc, up = Path(tmp_loc), Path(tmp_up)
+            (loc / "scripts").mkdir(parents=True)
+            (loc / "skills" / "meta" / "onboard").mkdir(parents=True)
+            (loc / "scripts" / "search-kb.py").write_text("# old\n", encoding="utf-8")
+            (loc / "skills" / "meta" / "onboard" / "SKILL.md").write_text("# custom\n", encoding="utf-8")
+
+            (up / "scripts").mkdir(parents=True)
+            (up / "skills" / "meta" / "onboard").mkdir(parents=True)
+            (up / "scripts" / "search-kb.py").write_text("# new\n", encoding="utf-8")
+            (up / "skills" / "meta" / "onboard" / "SKILL.md").write_text("# upstream\n", encoding="utf-8")
+
+            rep = upgrade.sync_from_source(loc, up, apply=True, backup=False, only="scripts")
+            self.assertEqual(rep["updated"], ["scripts/search-kb.py"])
+            self.assertEqual((loc / "skills" / "meta" / "onboard" / "SKILL.md").read_text(encoding="utf-8"), "# custom\n")
+
     def test_add_locus_creates_and_prevents_duplicates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_root = Path(tmp)

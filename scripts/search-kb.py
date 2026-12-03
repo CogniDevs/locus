@@ -294,13 +294,19 @@ def collect_journal(terms: list[str], max_daily: int = 180) -> list[SearchDoc]:
                 (l.strip() for l in lines[1:6] if l.lower().startswith(("keywords:", "- **keywords**", "tags:"))),
                 "",
             )
-            snippets = [
-                l.strip()
-                for l in lines[1:]
-                if l.strip()
-                and l.strip() != keywords_line
-                and any((t in l.lower()) or (len(t) >= 4 and t[:4] in l.lower()) for t in terms)
-            ][:2]
+            snippets = []
+            for l in lines[1:]:
+                ls = l.strip()
+                if not ls or ls == keywords_line:
+                    continue
+                line_toks = _tokenize(ls)
+                if any(
+                    (t in line_toks) or (len(t) >= 4 and any(tok.startswith(t[:4]) for tok in line_toks if len(tok) >= 4))
+                    for t in terms
+                ):
+                    snippets.append(ls)
+                    if len(snippets) >= 2:
+                        break
             is_summary = j_file.name.upper() == "SUMMARY.MD"
             date_label = f"{j_file.parent.name} SUMMARY" if is_summary else j_file.stem
             recency = f"{j_file.parent.name}-99" if is_summary else j_file.stem
