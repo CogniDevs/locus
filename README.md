@@ -72,6 +72,13 @@ python scripts/audit-kb.py --strict
 ```
 Validates `knowledge/index.json` parity and graph links (`related`, `superseded_by`, `pinned`, `stale`), thin instruction shims (`<= 8` lines), relative Markdown links, size budgets (`AGENTS.md <= 200`, `SKILL.md <= 250`, cards `<= 220`), stale `inbox/` notes, and accidental secret or key leaks (`audit_secrets`).
 
+### `scripts/upgrade-locus.py`
+Pull core updates (new scripts, tests, built-in skills) from upstream `CogniDevs/locus` without overwriting your personal `memory/`, `journal/`, `hubs/`, `knowledge/`, or `AGENTS.md`:
+```bash
+python scripts/upgrade-locus.py           # dry-run diff preview
+python scripts/upgrade-locus.py --apply   # update core files (creates .pre-upgrade.bak backups)
+```
+
 ---
 
 ## Agent Compatibility

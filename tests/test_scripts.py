@@ -117,6 +117,29 @@ class LocusScriptsTest(unittest.TestCase):
             )
             self.assertNotEqual(dup.returncode, 0)
 
+    def test_upgrade_locus_preserves_user_data(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        upgrade = importlib.import_module("upgrade-locus")
+
+        with tempfile.TemporaryDirectory() as tmp_loc, tempfile.TemporaryDirectory() as tmp_up:
+            loc, up = Path(tmp_loc), Path(tmp_up)
+            (loc / "memory").mkdir(parents=True)
+            (loc / "scripts").mkdir(parents=True)
+            (loc / "memory" / "user-profile.md").write_text("MY PERSONAL DATA\n", encoding="utf-8")
+            (loc / "scripts" / "search-kb.py").write_text("# old version\n", encoding="utf-8")
+
+            (up / "memory").mkdir(parents=True)
+            (up / "scripts").mkdir(parents=True)
+            (up / "memory" / "user-profile.md").write_text("BLANK TEMPLATE\n", encoding="utf-8")
+            (up / "scripts" / "search-kb.py").write_text("# new version\n", encoding="utf-8")
+
+            rep = upgrade.sync_from_source(loc, up, apply=True, backup=True)
+            self.assertEqual(rep["updated"], ["scripts/search-kb.py"])
+            self.assertEqual((loc / "scripts" / "search-kb.py").read_text(encoding="utf-8"), "# new version\n")
+            self.assertTrue((loc / "scripts" / "search-kb.py.pre-upgrade.bak").is_file())
+            self.assertEqual((loc / "memory" / "user-profile.md").read_text(encoding="utf-8"), "MY PERSONAL DATA\n")
+
 
 if __name__ == "__main__":
     unittest.main()

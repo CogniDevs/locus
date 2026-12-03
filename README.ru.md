@@ -72,6 +72,13 @@ python scripts/audit-kb.py --strict
 ```
 Проверяет паритет и связи `knowledge/index.json` (`related`, `superseded_by`, `pinned`, `stale`), тонкие шимы (`<= 8` строк), относительные Markdown-ссылки, лимиты размера (`AGENTS.md <= 200`, `SKILL.md <= 250`, карточки `<= 220`), старые заметки в `inbox/` и случайную утечку ключей (`audit_secrets`).
 
+### `scripts/upgrade-locus.py`
+Вытягивает обновления ядра (новые скрипты, тесты, встроенные скиллы) из `CogniDevs/locus`, не затрагивая ваши личные `memory/`, `journal/`, `hubs/`, `knowledge/` и `AGENTS.md`:
+```bash
+python scripts/upgrade-locus.py           # предпросмотр (dry-run)
+python scripts/upgrade-locus.py --apply   # применить обновления ядра (создаёт .pre-upgrade.bak)
+```
+
 ---
 
 ## Совместимость с агентами
