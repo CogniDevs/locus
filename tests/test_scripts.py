@@ -134,8 +134,9 @@ class LocusScriptsTest(unittest.TestCase):
             (up / "memory" / "user-profile.md").write_text("BLANK TEMPLATE\n", encoding="utf-8")
             (up / "scripts" / "search-kb.py").write_text("# new version\n", encoding="utf-8")
 
-            rep = upgrade.sync_from_source(loc, up, apply=True, backup=True)
+            rep = upgrade.sync_from_source(loc, up, apply=True, backup=True, show_diff=True)
             self.assertEqual(rep["updated"], ["scripts/search-kb.py"])
+            self.assertIn("+# new version", rep["diffs"]["scripts/search-kb.py"])
             self.assertEqual((loc / "scripts" / "search-kb.py").read_text(encoding="utf-8"), "# new version\n")
             self.assertTrue((loc / "scripts" / "search-kb.py.pre-upgrade.bak").is_file())
             self.assertEqual((loc / "memory" / "user-profile.md").read_text(encoding="utf-8"), "MY PERSONAL DATA\n")
