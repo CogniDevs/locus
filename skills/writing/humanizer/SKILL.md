@@ -26,8 +26,12 @@ Select the profile that matches the text:
 - **Output**: Revised text + a short `before -> after` list, explicitly flagging any edit that might have touched the author's personal voice so the author can revert it.
 
 ### Profile B: `techdoc` (README, Docs, Release Notes, Changelogs)
+Calibrated on high-signal OSS repos (`opencode`, `hiddify-app`, `Flowseal`, `bol-van/zapret`):
 - **Strict Neutrality**: No colloquialisms, no jokes, no marketing fluff, no emojis.
-- **Directness**: State what changed, how it works, or what broke. Cut introductory staging completely.
+- **Hero = 1 Concrete Line**: State what the project is and who it is for in one plain sentence (like *"The open source AI coding agent."*), not *"a revolutionary next-gen platform"*.
+- **Mechanics & Numbers > Adjectives**: Describe exact behavior, limits, or measurements (*"Animations stop when hidden"*, *"Успешных соединений на 30% больше"*, *"When images pass 25..."*) instead of *"dramatically faster"* / *"в разы эффективнее"*.
+- **Plain Active Verbs (RU & EN)**: Strip Russian bureaucratic calques (*"данное решение позволяет"*, *"обеспечивает возможность"*, *"предоставляет функционал"*) -> use direct verbs (*"проверяет"*, *"настраивается в `config`"*, *"убрано X"*). In English, write how engineers talk (*"when X fails, it prints why and what to try"*).
+- **Honest Caveats**: Put real limits, breaking changes, and security notes upfront in `> [!WARNING]` / `> [!CAUTION]` rather than burying them.
 
 ## AI Patterns to Strip (Strongest First)
 
