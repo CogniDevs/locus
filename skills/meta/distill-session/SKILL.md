@@ -1,0 +1,26 @@
+---
+name: distill-session
+description: Distills insights, gotchas, and session outcomes into memory/ and knowledge/ without context bloat
+---
+
+# /distill-session
+
+Run incrementally upon completing major milestones, before merging a worktree, before `/compact`, at the end of a session, or **immediately on a user correction (Lesson Pass)**.
+
+## Lesson Pass (Immediate Trigger on Correction)
+When the user corrects the agent ("wrong approach", "don't do X", "we do Y instead", or points out a broken step):
+- **Preference / workflow rule**: update `memory/user-profile.md` or `memory/user-preferences.md` right away, replacing/removing any contradicted rule.
+- **Outdated skill or gotcha**: if an existing `SKILL.md` or `knowledge/` card was used and missed a step or edge case, **patch that file in place** rather than creating a duplicate; only create a new `knowledge/gotchas/<slug>.md` if no existing card covers it.
+
+## Protocol
+1. **Process Inbox (Optional)**: If `inbox/` contains raw notes, distill durable insights into `knowledge/` (atomic cards) or `docs/` (long-form guides), then delete the processed note or move it to `archive/`.
+2. **Update Active Focus**: Write a 3–5 line update to `memory/active-focus.md` summarizing the current milestone and next step.
+3. **Record Journal**: Append a `## <Topic>` section to `journal/YYYY-MM/YYYY-MM-DD.md` with a `Keywords: tag1, tag2, ...` line right under the heading (for fast `search-kb.py` lookup) and a concise bulleted summary.
+4. **Capture & Link Knowledge (Memory Palace / A-MEM Pattern)**:
+   - Run `python scripts/search-kb.py "<keywords>" --scope knowledge --compact` first to see if a relevant locus already exists.
+   - If an existing card covers the topic, update/enrich it rather than creating a duplicate; if a new finding invalidates an older card, mark the old entry in `knowledge/index.json` with `"status": "superseded"` and `"superseded_by": "<new-id>"` and add a note at the top of the old card.
+   - Otherwise write a short card in `knowledge/gotchas/<slug>.md`, `knowledge/patterns/<slug>.md`, or `knowledge/cards/<slug>.md` with source links and cross-links.
+   - Assign rigidity level (`MUST` | `SHOULD` | `MAY`), optional `"related": [...]` ids, optional `"recall_when": [...]` triggers, and register new cards in `knowledge/index.json`.
+5. **Update User Profile (When Relevant)**: If the session revealed new learning gaps, goals, or collaboration preferences, update `memory/user-profile.md` concisely. Avoid editing `AGENTS.md` mid-session unless essential, to preserve prompt prefix caching (`memory/user-profile.md` is lazy-loaded, and Lesson Pass corrections are an explicit exception).
+6. **Monthly Rollup (When Month Ends / >10 Daily Logs)**: Periodically distill `journal/YYYY-MM/*.md` into a concise `journal/YYYY-MM/SUMMARY.md` (key milestones, decisions, promoted cards), promote recurring gotchas to `knowledge/`, and mark unconfirmed/outdated non-`pinned` cards as `stale` or `superseded`.
+7. **Audit KB Integrity**: Run `python scripts/audit-kb.py --lint` and confirm `PASS` before finishing.

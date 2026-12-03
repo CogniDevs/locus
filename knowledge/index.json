@@ -1,0 +1,113 @@
+[
+  {
+    "id": "pattern-progressive-disclosure",
+    "title": "Progressive Disclosure in Agent Steering",
+    "domain": "core",
+    "stack": [
+      "agents",
+      "context"
+    ],
+    "tags": [
+      "context",
+      "routing",
+      "token-optimization",
+      "progressive-disclosure"
+    ],
+    "recall_when": [
+      "bootstrapping agent instructions",
+      "reducing context bloat"
+    ],
+    "related": [
+      "pattern-context-economy"
+    ],
+    "level": "SHOULD",
+    "status": "active",
+    "pinned": true,
+    "file": "knowledge/patterns/progressive-disclosure.md"
+  },
+  {
+    "id": "pattern-context-economy",
+    "title": "Context Economy & Zero-Schema CLI Pattern",
+    "domain": "core",
+    "stack": [
+      "agents",
+      "cli",
+      "mcp"
+    ],
+    "tags": [
+      "token-economy",
+      "cli",
+      "lazy-loading",
+      "context-budget"
+    ],
+    "recall_when": [
+      "choosing between CLI and large MCP schemas",
+      "long session compaction"
+    ],
+    "related": [
+      "pattern-progressive-disclosure",
+      "pattern-tiered-review-gates"
+    ],
+    "level": "MUST",
+    "status": "active",
+    "pinned": true,
+    "file": "knowledge/patterns/context-economy.md"
+  },
+  {
+    "id": "pattern-tiered-review-gates",
+    "title": "Tiered Review Gates & Two-Pass Refinement",
+    "domain": "core",
+    "stack": [
+      "agents",
+      "code-review",
+      "qa"
+    ],
+    "tags": [
+      "review",
+      "two-pass",
+      "checklists",
+      "token-economy",
+      "user-simulation",
+      "acceptance"
+    ],
+    "recall_when": [
+      "before shipping non-trivial feature",
+      "choosing review depth"
+    ],
+    "related": [
+      "pattern-context-economy"
+    ],
+    "level": "SHOULD",
+    "status": "active",
+    "pinned": true,
+    "file": "knowledge/patterns/tiered-review-gates.md"
+  },
+  {
+    "id": "pattern-incremental-journaling",
+    "title": "Checkpoint-Driven Incremental Journaling Protocol",
+    "domain": "core",
+    "stack": [
+      "agents",
+      "journal",
+      "memory"
+    ],
+    "tags": [
+      "journal",
+      "logging",
+      "checkpoints",
+      "milestones",
+      "audit-trail"
+    ],
+    "recall_when": [
+      "completing a milestone",
+      "before /compact"
+    ],
+    "related": [
+      "pattern-progressive-disclosure"
+    ],
+    "level": "MUST",
+    "status": "active",
+    "pinned": true,
+    "file": "knowledge/patterns/incremental-journaling.md"
+  }
+]

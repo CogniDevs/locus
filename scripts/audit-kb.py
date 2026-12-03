@@ -1,0 +1,380 @@
+"""Audit Locus knowledge base integrity, instruction shims, markdown links, and wiki lint health.
+
+Inspired by gortex's audit_agent_config, Karpathy's LLM Wiki Lint, and A-MEM/SleepGate hygiene:
+1. Validates knowledge/index.json: valid JSON, allowed knowledge/{cards,gotchas,patterns}/
+   prefixes, unique id/file, existing files on disk, valid related/superseded_by refs, and zero orphan .md cards.
+2. Validates thin instruction shims (CLAUDE.md, GEMINI.md, .cursorrules).
+3. Validates relative markdown links (`./...`, `../...`) in AGENTS.md, README.md,
+   docs/INDEX.md, inbox/README.md, archive/README.md, hubs/*.md, and knowledge/{cards,gotchas,patterns}/*.md.
+4. Optional --lint / --strict checks: AGENTS.md line budget (<= 200), docs/INDEX.md parity,
+   stale inbox notes (> 14 days), and superseded entries missing superseded_by.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
+
+KNOWLEDGE_SUBDIRS = ("cards", "gotchas", "patterns")
+ALLOWED_KNOWLEDGE_PREFIXES = tuple(f"knowledge/{sub}/" for sub in KNOWLEDGE_SUBDIRS)
+ALLOWED_STATUSES = {"active", "superseded", "stale", "deprecated", "archived"}
+SHIM_MAX_NONEMPTY_LINES = 8
+AGENTS_MAX_NONEMPTY_LINES = 200
+SKILL_MAX_NONEMPTY_LINES = 250
+CARD_MAX_NONEMPTY_LINES = 220
+INBOX_STALE_DAYS = 14
+SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("OpenAI/Anthropic key", re.compile(r"\bsk-(?:(?:ant|proj|live|svcacct)-)?[A-Za-z0-9_-]{20,}\b")),
+    ("Google/Gemini API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("GitHub token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
+    ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("Inline access token", re.compile(r"x-access-token:[A-Za-z0-9_-]{12,}")),
+    ("Private key block", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----")),
+)
+SHIM_SPECS: tuple[tuple[str, bool], ...] = (
+    ("CLAUDE.md", True),
+    ("GEMINI.md", True),
+    (".cursorrules", False),
+)
+
+
+def audit_index(repo_root: Path) -> tuple[int, list[str], list[str]]:
+    """Validate knowledge/index.json entries, boundaries, uniqueness, graph links, and orphan cards."""
+    index_path = repo_root / "knowledge" / "index.json"
+    if not index_path.is_file():
+        return 0, [f"missing index file: {index_path}"], []
+
+    try:
+        data = json.loads(index_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return 0, [f"invalid JSON in knowledge/index.json: {exc}"], []
+
+    if not isinstance(data, list):
+        return 0, ["knowledge/index.json must contain a JSON array"], []
+
+    errors: list[str] = []
+    warnings: list[str] = []
+    seen_ids: set[str] = set()
+    seen_files: set[str] = set()
+
+    for idx, entry in enumerate(data):
+        if not isinstance(entry, dict):
+            errors.append(f"knowledge/index.json[{idx}]: expected object, got {type(entry).__name__}")
+            continue
+
+        entry_id = entry.get("id")
+        if not entry_id or not isinstance(entry_id, str):
+            errors.append(f"knowledge/index.json[{idx}]: missing or invalid 'id' field")
+            entry_label = f"index[{idx}]"
+        else:
+            entry_label = entry_id
+            if entry_id in seen_ids:
+                errors.append(f"knowledge/index.json ({entry_id}): duplicate 'id'")
+            seen_ids.add(entry_id)
+
+        rel_file = entry.get("file")
+        if not rel_file or not isinstance(rel_file, str):
+            errors.append(f"knowledge/index.json ({entry_label}): missing or invalid 'file' field")
+            continue
+
+        norm_file = rel_file.replace("\\", "/")
+        if not norm_file.startswith(ALLOWED_KNOWLEDGE_PREFIXES):
+            errors.append(
+                f"knowledge/index.json ({entry_label}): 'file' must start with one of "
+                f"{ALLOWED_KNOWLEDGE_PREFIXES}, got '{rel_file}'"
+            )
+
+        if norm_file in seen_files:
+            errors.append(f"knowledge/index.json ({entry_label}): duplicate 'file' '{norm_file}'")
+        seen_files.add(norm_file)
+
+        knowledge_root = (repo_root / "knowledge").resolve()
+        target = (repo_root / norm_file).resolve()
+        if not target.is_relative_to(knowledge_root):
+            errors.append(f"knowledge/index.json ({entry_label}): 'file' escapes knowledge/ directory: '{rel_file}'")
+        elif not target.is_file():
+            errors.append(f"knowledge/index.json ({entry_label}): missing file '{rel_file}'")
+
+        status = entry.get("status")
+        pinned = entry.get("pinned")
+        if pinned is not None and not isinstance(pinned, bool):
+            errors.append(f"knowledge/index.json ({entry_label}): 'pinned' must be a boolean")
+
+        if status is not None:
+            if not isinstance(status, str) or status.lower() not in ALLOWED_STATUSES:
+                errors.append(
+                    f"knowledge/index.json ({entry_label}): invalid 'status' '{status}' "
+                    f"(expected one of {sorted(ALLOWED_STATUSES)})"
+                )
+            elif status.lower() == "superseded" and not entry.get("superseded_by"):
+                warnings.append(f"knowledge/index.json ({entry_label}): status is 'superseded' without 'superseded_by'")
+            elif status.lower() == "stale":
+                if pinned:
+                    warnings.append(f"knowledge/index.json ({entry_label}): pinned card is marked 'stale'")
+                else:
+                    warnings.append(f"knowledge/index.json ({entry_label}): card is 'stale' (candidate for refresh or archive)")
+
+    # Second pass: validate optional graph references (related, superseded_by) against all known IDs.
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        entry_label = str(entry.get("id", "<unknown>"))
+        superseded_by = entry.get("superseded_by")
+        if superseded_by is not None:
+            if not isinstance(superseded_by, str) or superseded_by not in seen_ids:
+                errors.append(
+                    f"knowledge/index.json ({entry_label}): 'superseded_by' references unknown id '{superseded_by}'"
+                )
+        related = entry.get("related")
+        if related is not None:
+            if not isinstance(related, list) or not all(isinstance(r, str) for r in related):
+                errors.append(f"knowledge/index.json ({entry_label}): 'related' must be a list of string ids")
+            else:
+                for rel_id in related:
+                    if rel_id not in seen_ids:
+                        errors.append(
+                            f"knowledge/index.json ({entry_label}): 'related' references unknown id '{rel_id}'"
+                        )
+
+    knowledge_dir = repo_root / "knowledge"
+    for sub in KNOWLEDGE_SUBDIRS:
+        sub_dir = knowledge_dir / sub
+        if not sub_dir.is_dir():
+            continue
+        for md_path in sorted(sub_dir.rglob("*.md")):
+            rel_posix = md_path.relative_to(repo_root).as_posix()
+            if rel_posix not in seen_files:
+                errors.append(f"knowledge orphan file not in index.json: '{rel_posix}'")
+
+    return len(data), errors, warnings
+
+
+def audit_instruction_shims(repo_root: Path) -> tuple[int, list[str]]:
+    """Validate thin instruction shims point to AGENTS.md and stay within line budget."""
+    errors: list[str] = []
+    for filename, requires_at_mention in SHIM_SPECS:
+        shim_path = repo_root / filename
+        if not shim_path.is_file():
+            errors.append(f"missing instruction shim: '{filename}'")
+            continue
+
+        content = shim_path.read_text(encoding="utf-8")
+        non_empty = [line for line in content.splitlines() if line.strip()]
+        if len(non_empty) > SHIM_MAX_NONEMPTY_LINES:
+            errors.append(
+                f"{filename}: {len(non_empty)} non-empty lines exceeds limit of {SHIM_MAX_NONEMPTY_LINES}"
+            )
+        if "AGENTS.md" not in content:
+            errors.append(f"{filename}: must reference 'AGENTS.md'")
+        if requires_at_mention and "@AGENTS.md" not in content:
+            errors.append(f"{filename}: must include '@AGENTS.md'")
+
+    return len(SHIM_SPECS), errors
+
+
+def _strip_fences(text: str) -> str:
+    return FENCE_RE.sub("", text)
+
+
+def audit_markdown_links(repo_root: Path) -> tuple[int, int, list[str]]:
+    """Validate relative markdown links in root docs, inbox/archive READMEs, hubs/*.md, and knowledge/*.md."""
+    targets: list[Path] = []
+    for rel_doc in ("AGENTS.md", "README.md", "docs/INDEX.md", "inbox/README.md", "archive/README.md"):
+        doc_path = repo_root / rel_doc
+        if doc_path.is_file():
+            targets.append(doc_path)
+
+    hubs_dir = repo_root / "hubs"
+    if hubs_dir.is_dir():
+        targets.extend(sorted(hubs_dir.glob("*.md")))
+
+    knowledge_dir = repo_root / "knowledge"
+    for sub in KNOWLEDGE_SUBDIRS:
+        sub_dir = knowledge_dir / sub
+        if sub_dir.is_dir():
+            targets.extend(sorted(sub_dir.rglob("*.md")))
+
+    for extra_dir_name in ("skills", "memory"):
+        extra_dir = repo_root / extra_dir_name
+        if extra_dir.is_dir():
+            targets.extend(sorted(extra_dir.rglob("*.md")))
+
+    journal_readme = repo_root / "journal" / "README.md"
+    if journal_readme.is_file():
+        targets.append(journal_readme)
+
+    checked_links = 0
+    errors: list[str] = []
+
+    for md_path in targets:
+        content = _strip_fences(md_path.read_text(encoding="utf-8"))
+        for match in LINK_RE.finditer(content):
+            raw_target = match.group(1).strip()
+            if not raw_target or raw_target.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            if not raw_target.startswith(("./", "../")):
+                continue
+
+            clean_target = raw_target.split("#", 1)[0].split("?", 1)[0]
+            if not clean_target:
+                continue
+
+            checked_links += 1
+            resolved = (md_path.parent / clean_target).resolve()
+            if not resolved.exists():
+                rel_md = md_path.relative_to(repo_root).as_posix()
+                errors.append(f"{rel_md}: broken link '{raw_target}'")
+
+    return len(targets), checked_links, errors
+
+
+def audit_secrets(repo_root: Path) -> list[str]:
+    """Scan KB text files for accidental secret or private key leaks."""
+    errors: list[str] = []
+    candidates: list[Path] = []
+    for root_file in ("AGENTS.md", "README.md", "CLAUDE.md", "GEMINI.md", ".cursorrules"):
+        p = repo_root / root_file
+        if p.is_file():
+            candidates.append(p)
+    scripts_dir = repo_root / "scripts"
+    if scripts_dir.is_dir():
+        for py_path in sorted(scripts_dir.glob("*.py")):
+            if py_path.name != "audit-kb.py":
+                candidates.append(py_path)
+    for root_name in ("knowledge", "journal", "memory", "skills", "docs", "inbox", "hubs", "archive"):
+        root_dir = repo_root / root_name
+        if not root_dir.is_dir():
+            continue
+        for path in sorted(root_dir.rglob("*")):
+            if path.is_file() and path.suffix.lower() in (".md", ".json"):
+                candidates.append(path)
+
+    for path in candidates:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        rel = path.relative_to(repo_root).as_posix()
+        for label, pat in SECRET_PATTERNS:
+            for match in pat.finditer(text):
+                snippet = match.group(0)
+                if any(marker in snippet.lower() for marker in ("example", "xxxx", "placeholder")):
+                    continue
+                errors.append(f"{rel}: potential secret leak detected ({label})")
+                break
+    return errors
+
+
+def lint_wiki_health(repo_root: Path) -> list[str]:
+    """Run non-destructive wiki hygiene checks (Karpathy Lint / SleepGate / Hermes skill_linter)."""
+    warnings: list[str] = []
+
+    agents_path = repo_root / "AGENTS.md"
+    if agents_path.is_file():
+        non_empty = [l for l in agents_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+        if len(non_empty) > AGENTS_MAX_NONEMPTY_LINES:
+            warnings.append(
+                f"AGENTS.md has {len(non_empty)} non-empty lines (recommended <= {AGENTS_MAX_NONEMPTY_LINES} for attention budget)"
+            )
+
+    skills_dir = repo_root / "skills"
+    if skills_dir.is_dir():
+        for skill_md in sorted(skills_dir.rglob("SKILL.md")):
+            non_empty = [l for l in skill_md.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
+            if len(non_empty) > SKILL_MAX_NONEMPTY_LINES:
+                rel = skill_md.relative_to(repo_root).as_posix()
+                warnings.append(
+                    f"{rel}: oversized SKILL.md ({len(non_empty)} non-empty lines > {SKILL_MAX_NONEMPTY_LINES}; split into references/)"
+                )
+
+    knowledge_dir = repo_root / "knowledge"
+    for sub in KNOWLEDGE_SUBDIRS:
+        sub_dir = knowledge_dir / sub
+        if not sub_dir.is_dir():
+            continue
+        for card_md in sorted(sub_dir.rglob("*.md")):
+            non_empty = [l for l in card_md.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
+            if len(non_empty) > CARD_MAX_NONEMPTY_LINES:
+                rel = card_md.relative_to(repo_root).as_posix()
+                warnings.append(
+                    f"{rel}: oversized atomic card ({len(non_empty)} non-empty lines > {CARD_MAX_NONEMPTY_LINES}; move long-form guide to docs/)"
+                )
+
+    docs_dir = repo_root / "docs"
+    docs_index = docs_dir / "INDEX.md"
+    if docs_dir.is_dir() and docs_index.is_file():
+        index_text = docs_index.read_text(encoding="utf-8")
+        indexed_paths: set[Path] = set()
+        for match in LINK_RE.finditer(index_text):
+            raw_target = match.group(1).strip()
+            if raw_target.startswith(("./", "../")):
+                clean = raw_target.split("#", 1)[0].split("?", 1)[0]
+                indexed_paths.add((docs_dir / clean).resolve())
+
+        for doc_md in sorted(docs_dir.rglob("*.md")):
+            if doc_md.name == "INDEX.md":
+                continue
+            if doc_md.resolve() not in indexed_paths:
+                rel_doc = doc_md.relative_to(repo_root).as_posix()
+                warnings.append(f"docs orphan file not listed in docs/INDEX.md: '{rel_doc}'")
+
+    inbox_dir = repo_root / "inbox"
+    if inbox_dir.is_dir():
+        now = time.time()
+        stale_cutoff = INBOX_STALE_DAYS * 86400
+        for md_file in sorted(inbox_dir.glob("*.md")):
+            if md_file.name.upper() == "README.MD":
+                continue
+            age = now - md_file.stat().st_mtime
+            if age > stale_cutoff:
+                days = int(age // 86400)
+                warnings.append(f"stale inbox note ({days}d old): 'inbox/{md_file.name}' -> distill or archive")
+
+    return warnings
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Audit Locus knowledge base integrity and wiki lint health.")
+    parser.add_argument("--lint", action="store_true", help="Print wiki hygiene warnings (AGENTS size, docs parity, stale inbox)")
+    parser.add_argument("--strict", action="store_true", help="Treat lint warnings as failures (exit code 1)")
+    args = parser.parse_args()
+
+    index_count, index_errors, index_warnings = audit_index(REPO_ROOT)
+    shim_count, shim_errors = audit_instruction_shims(REPO_ROOT)
+    md_files, link_count, link_errors = audit_markdown_links(REPO_ROOT)
+    secret_errors = audit_secrets(REPO_ROOT)
+    lint_warnings = index_warnings + lint_wiki_health(REPO_ROOT)
+
+    all_errors = index_errors + shim_errors + link_errors + secret_errors
+
+    print(
+        f"KB Audit: {index_count} index entries, {shim_count} instruction shims, "
+        f"{md_files} markdown files ({link_count} relative links) checked."
+    )
+    if all_errors:
+        print(f"FAIL: {len(all_errors)} issue(s) found:")
+        for err in all_errors:
+            print(f"  - {err}")
+        return 1
+
+    if lint_warnings:
+        if args.lint or args.strict:
+            print(f"LINT WARNINGS ({len(lint_warnings)}):")
+            for warn in lint_warnings:
+                print(f"  - {warn}")
+        else:
+            print(f"Lint note: {len(lint_warnings)} warning(s) (run with --lint to inspect).")
+        if args.strict:
+            return 1
+
+    print("PASS: index boundaries, shims, markdown links, and secret scan are valid.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

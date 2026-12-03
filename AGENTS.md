@@ -1,0 +1,69 @@
+# Locus — Agentic Memory Palace
+
+Portable knowledge base, cognitive router, and shared engineering skills for AI coding agents (Antigravity, Claude Code, OpenAI Codex, Cursor).
+
+External projects are opened directly in their own repositories and reference `Locus` passively via global agent instructions. Never orchestrate external projects or create worktrees for them inside `Locus`.
+
+---
+
+## Context & Instruction Budget (STRICT)
+1. **Lazy Loading**: Do NOT scan directories or hubs upfront. Load only the specific file required for the active task.
+2. **Project Separation & One-Way Visibility**:
+   - External projects MUST remain completely unaware of `Locus` and local filesystem paths. Never add references to `Locus` or personal paths inside external project repositories (`AGENTS.md`, `README.md`, skills).
+   - `Locus` tracks projects via `hubs/`, `knowledge/`, and `journal/` — never the reverse.
+3. **Standard of Rigidity**:
+   - `MUST`: Absolute rules (never leak `.env`/secrets, never commit build artifacts, non-interactive git, zero emojis in commits/docs/UI if configured).
+   - `SHOULD`: Engineering standards (TDD, typed code, conventional commits).
+   - `MAY`: Architectural heuristics and library choices.
+4. **Zero-Schema CLI & Lean Context**: Prefer compact CLI verbs (`search-kb.py --compact`, `--timeline`) over loading large files or tool schemas into context (see [`knowledge/patterns/context-economy.md`](./knowledge/patterns/context-economy.md)).
+5. **KB & Security Audit (`audit-kb.py`)**: Run `python scripts/audit-kb.py --lint` after updating `knowledge/`, `skills/`, or `docs/` to verify links, shims, size budgets, and secret safety.
+
+---
+
+## Memory Palace Layers (Boundaries)
+- `inbox/`: Unindexed raw notes before `/distill-session` ([`inbox/README.md`](./inbox/README.md)).
+- `docs/`: Long-form guides and portable packs; listed in [`docs/INDEX.md`](./docs/INDEX.md), never indexed in `knowledge/index.json`.
+- `knowledge/`: Atomic loci (`cards/`, `gotchas/`, `patterns/`) indexed 1:1 in [`knowledge/index.json`](./knowledge/index.json).
+- `hubs/`: Project/domain rooms ([`hubs/_template.md`](./hubs/_template.md)).
+- `memory/`: Personal profile, preferences, and active focus.
+- `journal/`: Chronological corridor (`YYYY-MM/YYYY-MM-DD.md` + `SUMMARY.md`).
+- `skills/`: Reusable playbooks (`SKILL.md`).
+- `archive/`: Cold storage for retired items ([`archive/README.md`](./archive/README.md)); never indexed.
+
+---
+
+## Progressive Disclosure (When to Read)
+
+| Condition / Intent | Read Target |
+| :--- | :--- |
+| First-time setup / configuring Locus for a user | [`skills/meta/onboard/SKILL.md`](./skills/meta/onboard/SKILL.md) |
+| Fast targeted lookup across all layers | Run `python scripts/search-kb.py "<keywords>" --compact` (never load full `journal/` or `docs/` upfront) |
+| Chronological context around a date | Run `python scripts/search-kb.py --timeline YYYY-MM-DD` |
+| Before researching a recurring issue or pattern | Run `python scripts/search-kb.py "<keywords>" --scope knowledge --compact` first |
+| Checking personal style or active focus | [`memory/user-preferences.md`](./memory/user-preferences.md), [`memory/user-profile.md`](./memory/user-profile.md), [`memory/active-focus.md`](./memory/active-focus.md) |
+| Session milestone, user correction, or capturing knowledge | [`skills/meta/distill-session/SKILL.md`](./skills/meta/distill-session/SKILL.md) |
+| Processing raw notes or unindexed drafts | [`inbox/README.md`](./inbox/README.md) (on request or `/distill-session`) |
+| Reading long-form guides | [`docs/INDEX.md`](./docs/INDEX.md) |
+| Checking retired decisions | [`archive/README.md`](./archive/README.md) (explicit historical request only) |
+
+---
+
+## Harness Adaptation
+
+| Harness | Config | Strategy |
+| :--- | :--- | :--- |
+| **Antigravity** | `GEMINI.md` -> `AGENTS.md` | Subagents (`research`, `browser`), `/compact` |
+| **Claude Code** | `CLAUDE.md` (`@AGENTS.md`) | Direct bash, `/compact`, native `AGENTS.md` support |
+| **Cursor** | `.cursorrules` -> `AGENTS.md` | Target indexing via `@Files`, Composer multi-file diffs |
+| **Codex / CLI** | `AGENTS.md` | CLI mode; Distill-and-Reset cycle via [`memory/active-focus.md`](./memory/active-focus.md) |
+
+> **Thin-Shim Contract**: `CLAUDE.md`, `GEMINI.md`, and `.cursorrules` MUST stay pointer-only (`<= 8` non-empty lines, referencing `AGENTS.md`). Edit rules exclusively in `AGENTS.md`.
+
+---
+
+## Fast Intent & Subagent Routing
+Pick the execution path deterministically without extra planning turns:
+- **Multi-file codebase survey / static research** -> read-only `research` subagent or `search-kb.py` first.
+- **Live web UI / localhost preview / black-box UX check** -> `browser` subagent (never probe UI via `curl` unless CLI is requested).
+- **Non-trivial feature / multi-file change** -> [`skills/engineering/preflight/SKILL.md`](./skills/engineering/preflight/SKILL.md) (Phase 0) -> `Developer` -> `Tester` -> `User-Simulator` (UI/UX/CLI/flows, 1 pass).
+- **User correction or broken recipe** -> `Lesson Pass` in [`skills/meta/distill-session/SKILL.md`](./skills/meta/distill-session/SKILL.md) (patch used `SKILL.md` / `knowledge/` in place or update `memory/`).

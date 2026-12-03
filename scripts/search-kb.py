@@ -1,0 +1,477 @@
+#!/usr/bin/env python3
+"""Compact, deterministic BM25 search across Locus knowledge, docs, skills, inbox, and journal."""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import math
+import re
+import sys
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+ALL_SCOPES = ("knowledge", "docs", "skills", "inbox", "journal")
+TOKEN_RE = re.compile(r"[a-z0-9а-яё][a-z0-9а-яё._/-]*[a-z0-9а-яё]|[a-z0-9а-яё]", re.IGNORECASE)
+
+
+@dataclass
+class SearchDoc:
+    scope: str
+    title_tokens: list[str]
+    body_tokens: list[str]
+    render_text: str
+    compact_text: str = ""
+    recency_key: str = ""
+    multiplier: float = 1.0
+    domain: str = ""
+    status: str = "active"
+    raw: dict | None = None
+
+
+def _tokenize(text: str) -> list[str]:
+    """Extract normalized tokens plus sub-tokens split on separators (-, _, ., /)."""
+    tokens: list[str] = []
+    for raw in TOKEN_RE.findall(text.lower()):
+        clean = raw.strip("._/-")
+        if not clean:
+            continue
+        tokens.append(clean)
+        if any(sep in clean for sep in ("-", "_", ".", "/")):
+            for part in re.split(r"[-_./]+", clean):
+                if len(part) >= 2:
+                    tokens.append(part)
+    return tokens
+
+
+def _query_terms(query: str) -> list[str]:
+    return list(dict.fromkeys(_tokenize(query)))
+
+
+def _bm25_rank(docs: list[SearchDoc], terms: list[str], k1: float = 1.5, b: float = 0.75) -> list[tuple[float, SearchDoc]]:
+    """Rank documents using Okapi BM25 with weighted title/metadata fields and prefix fallback."""
+    if not docs or not terms:
+        return []
+
+    doc_tokens: list[list[str]] = []
+    for d in docs:
+        # Weight metadata/title tokens 3x for higher precision on IDs, tags, and headings.
+        combined = (d.title_tokens * 3) + d.body_tokens
+        doc_tokens.append(combined)
+
+    n_docs = len(docs)
+    avgdl = sum(len(t) for t in doc_tokens) / max(n_docs, 1)
+    if avgdl <= 0:
+        avgdl = 1.0
+
+    df: Counter[str] = Counter()
+    tfs: list[Counter[str]] = []
+    for toks in doc_tokens:
+        tf = Counter(toks)
+        tfs.append(tf)
+        for term in set(terms):
+            if tf[term] > 0:
+                df[term] += 1
+            elif len(term) >= 4 and any(tok.startswith(term) or term.startswith(tok) for tok in tf if len(tok) >= 4):
+                df[term] += 1
+
+    ranked: list[tuple[float, SearchDoc]] = []
+    for doc, toks, tf in zip(docs, doc_tokens, tfs):
+        dl = len(toks)
+        score = 0.0
+        for term in terms:
+            freq = float(tf[term])
+            if freq == 0.0 and len(term) >= 4:
+                # Lightweight prefix match fallback for Russian/English inflections.
+                prefix_hits = sum(
+                    cnt for tok, cnt in tf.items() if len(tok) >= 4 and (tok.startswith(term) or term.startswith(tok))
+                )
+                freq = 0.6 * prefix_hits
+            if freq <= 0.0:
+                continue
+
+            term_df = df[term]
+            idf = math.log(1.0 + (n_docs - term_df + 0.5) / (term_df + 0.5))
+            denom = freq + k1 * (1.0 - b + b * (dl / avgdl))
+            score += idf * ((freq * (k1 + 1.0)) / max(denom, 1e-9))
+
+        if score > 0.0:
+            ranked.append((score * doc.multiplier, doc))
+
+    ranked.sort(key=lambda item: (round(item[0], 6), item[1].recency_key), reverse=True)
+    return ranked
+
+
+def _read_head(path: Path, max_lines: int = 120) -> str:
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[:max_lines]
+        return "\n".join(lines)
+    except OSError:
+        return ""
+
+
+def collect_knowledge(domain_filter: str = "", active_only: bool = False) -> list[SearchDoc]:
+    index_path = REPO_ROOT / "knowledge" / "index.json"
+    if not index_path.is_file():
+        return []
+    entries = json.loads(index_path.read_text(encoding="utf-8"))
+    docs: list[SearchDoc] = []
+    for entry in entries:
+        domain = str(entry.get("domain", ""))
+        if domain_filter and domain.lower() != domain_filter.lower():
+            continue
+        status = str(entry.get("status", "active")).lower()
+        if active_only and status in ("superseded", "deprecated", "archived", "stale"):
+            continue
+
+        rel_file = str(entry.get("file", ""))
+        file_path = REPO_ROOT / rel_file
+        body_text = _read_head(file_path, max_lines=220) if file_path.is_file() else ""
+
+        meta_text = " ".join(
+            [
+                str(entry.get("id", "")),
+                str(entry.get("title", "")),
+                domain,
+                " ".join(entry.get("stack", [])),
+                " ".join(entry.get("tags", [])),
+                " ".join(entry.get("recall_when", [])),
+                rel_file,
+            ]
+        )
+
+        superseded_by = entry.get("superseded_by")
+        pinned = bool(entry.get("pinned", False))
+        stale_badge = ""
+        multiplier = 1.15 if pinned else 1.0
+        if status in ("superseded", "deprecated"):
+            multiplier = 0.35
+            stale_badge = f" [STALE -> {superseded_by}]" if superseded_by else " [STALE]"
+        elif status == "archived":
+            multiplier = 0.35
+            stale_badge = " [ARCHIVED]"
+        elif status == "stale":
+            multiplier = 0.5
+            stale_badge = " [STALE]"
+
+        tags_preview = ", ".join(entry.get("tags", [])[:5])
+        rendered = (
+            f"- [{entry.get('level', 'NOTE')}]{stale_badge} {entry.get('title')} "
+            f"-> {rel_file} (tags: {tags_preview})"
+        )
+        compact = f"- [{entry.get('id') or entry.get('level', 'NOTE')}]{stale_badge} {entry.get('title')} -> {rel_file}"
+        docs.append(
+            SearchDoc(
+                scope="knowledge",
+                title_tokens=_tokenize(meta_text),
+                body_tokens=_tokenize(body_text),
+                render_text=rendered,
+                compact_text=compact,
+                multiplier=multiplier,
+                domain=domain,
+                status=status,
+                raw={
+                    "id": entry.get("id"),
+                    "title": entry.get("title"),
+                    "file": rel_file,
+                    "level": entry.get("level"),
+                    "domain": domain,
+                    "status": status,
+                    "superseded_by": superseded_by,
+                },
+            )
+        )
+    return docs
+
+
+def collect_docs() -> list[SearchDoc]:
+    index_path = REPO_ROOT / "docs" / "INDEX.md"
+    if not index_path.is_file():
+        return []
+    docs: list[SearchDoc] = []
+    for line in index_path.read_text(encoding="utf-8").splitlines():
+        if not line.startswith("| ["):
+            continue
+        clean = line.strip()
+        match = re.search(r"\[([^\]]+)\]\(([^)]+)\)", clean)
+        title = match.group(1) if match else clean
+        rel_link = match.group(2) if match else ""
+        doc_path = (index_path.parent / rel_link).resolve() if rel_link else None
+        body_text = _read_head(doc_path, max_lines=40) if doc_path and doc_path.is_file() else ""
+        compact_target = f"docs/{rel_link.lstrip('./')}" if rel_link else "docs/INDEX.md"
+        docs.append(
+            SearchDoc(
+                scope="docs",
+                title_tokens=_tokenize(clean),
+                body_tokens=_tokenize(body_text),
+                render_text=f"- {clean}",
+                compact_text=f"- [{title}] -> {compact_target}",
+                raw={"line": clean, "link": rel_link},
+            )
+        )
+    return docs
+
+
+def collect_skills() -> list[SearchDoc]:
+    skills_dir = REPO_ROOT / "skills"
+    if not skills_dir.is_dir():
+        return []
+    docs: list[SearchDoc] = []
+    for skill_file in sorted(skills_dir.rglob("SKILL.md")):
+        head = _read_head(skill_file, max_lines=35)
+        rel = skill_file.relative_to(REPO_ROOT).as_posix()
+        name_match = re.search(r"^name:\s*(.+)$", head, re.MULTILINE)
+        desc_match = re.search(r"^description:\s*(.+)$", head, re.MULTILINE)
+        name = (name_match.group(1).strip().strip("'\"") if name_match else skill_file.parent.name)
+        desc = (desc_match.group(1).strip().strip("'\"") if desc_match else "")[:120]
+        rendered = f"- `{name}` -> {rel}" + (f" ({desc})" if desc else "")
+        docs.append(
+            SearchDoc(
+                scope="skills",
+                title_tokens=_tokenize(f"{name} {rel} {desc}"),
+                body_tokens=_tokenize(head),
+                render_text=rendered,
+                compact_text=f"- `{name}` -> {rel}",
+                raw={"name": name, "file": rel, "description": desc},
+            )
+        )
+    return docs
+
+
+def collect_inbox() -> list[SearchDoc]:
+    inbox_dir = REPO_ROOT / "inbox"
+    if not inbox_dir.is_dir():
+        return []
+    docs: list[SearchDoc] = []
+    for md_file in sorted(inbox_dir.glob("*.md"), reverse=True):
+        if md_file.name.upper() == "README.MD":
+            continue
+        head = _read_head(md_file, max_lines=40)
+        rel = md_file.relative_to(REPO_ROOT).as_posix()
+        title = next((l.lstrip("# ").strip() for l in head.splitlines() if l.startswith("#")), md_file.name)
+        docs.append(
+            SearchDoc(
+                scope="inbox",
+                title_tokens=_tokenize(f"{title} {rel}"),
+                body_tokens=_tokenize(head),
+                render_text=f"- {title} -> {rel}",
+                recency_key=md_file.stem,
+                raw={"title": title, "file": rel},
+            )
+        )
+    return docs
+
+
+def collect_journal(terms: list[str]) -> list[SearchDoc]:
+    journal_dir = REPO_ROOT / "journal"
+    if not journal_dir.is_dir():
+        return []
+    files = sorted(journal_dir.rglob("*.md"), key=lambda p: p.name, reverse=True)
+    docs: list[SearchDoc] = []
+    for j_file in files:
+        if j_file.name.upper() == "README.MD":
+            continue
+        text = j_file.read_text(encoding="utf-8", errors="replace")
+        sections = re.split(r"(?m)^(?=##\s+)", text)
+        rel = j_file.relative_to(REPO_ROOT).as_posix()
+        for sec in sections:
+            sec = sec.strip()
+            if not sec.startswith("## "):
+                continue
+            lines = sec.splitlines()
+            heading = lines[0].lstrip("# ").strip()
+            keywords_line = next(
+                (l.strip() for l in lines[1:6] if l.lower().startswith(("keywords:", "- **keywords**", "tags:"))),
+                "",
+            )
+            snippets = [
+                l.strip()
+                for l in lines[1:]
+                if l.strip() and l.strip() != keywords_line and any(t in l.lower() for t in terms)
+            ][:2]
+            is_summary = j_file.name.upper() == "SUMMARY.MD"
+            date_label = f"{j_file.parent.name} SUMMARY" if is_summary else j_file.stem
+            recency = f"{j_file.parent.name}-99" if is_summary else j_file.stem
+
+            entry = f"- [{date_label}] {heading} ({rel})"
+            if keywords_line:
+                entry += f"\n  {keywords_line}"
+            for snip in snippets:
+                entry += f"\n  > {snip[:160]}"
+
+            docs.append(
+                SearchDoc(
+                    scope="journal",
+                    title_tokens=_tokenize(f"{heading} {keywords_line} {date_label}"),
+                    body_tokens=_tokenize("\n".join(lines[1:])),
+                    render_text=entry,
+                    compact_text=f"- [{date_label}] {heading} -> {rel}",
+                    recency_key=recency,
+                    multiplier=1.15 if is_summary else 1.0,
+                    raw={"date": j_file.parent.name if is_summary else j_file.stem, "heading": heading, "file": rel, "keywords": keywords_line},
+                )
+            )
+    return docs
+
+
+def render_timeline(target: str, window: int = 3, as_json: bool = False) -> int:
+    """Show chronological journal neighbors around a YYYY-MM-DD date or journal path."""
+    journal_dir = REPO_ROOT / "journal"
+    if not journal_dir.is_dir():
+        print("No journal directory found.", file=sys.stderr)
+        return 1
+
+    stem = Path(target).stem if target.lower().endswith(".md") else target.strip()
+    daily_files = sorted(
+        (p for p in journal_dir.rglob("*.md") if re.match(r"^\d{4}-\d{2}-\d{2}$", p.stem)),
+        key=lambda p: p.stem,
+    )
+    if not daily_files:
+        if as_json:
+            print(json.dumps({"anchor": stem, "timeline": []}, ensure_ascii=False, indent=2))
+        else:
+            print("No dated journal entries found.")
+        return 0
+
+    anchor_idx = next((i for i, p in enumerate(daily_files) if p.stem == stem or (stem and stem in p.as_posix())), None)
+    if anchor_idx is None:
+        try:
+            target_date = datetime.date.fromisoformat(stem)
+        except ValueError:
+            print(f"Invalid --timeline target '{target}'. Expected YYYY-MM-DD or daily journal path.", file=sys.stderr)
+            return 1
+        anchor_idx = min(
+            range(len(daily_files)),
+            key=lambda i: abs((datetime.date.fromisoformat(daily_files[i].stem) - target_date).days),
+        )
+
+    start = max(0, anchor_idx - window)
+    end = min(len(daily_files), anchor_idx + window + 1)
+    selected = daily_files[start:end]
+
+    timeline_items: list[dict] = []
+    for p in selected:
+        rel = p.relative_to(REPO_ROOT).as_posix()
+        text = p.read_text(encoding="utf-8", errors="replace")
+        sections: list[dict] = []
+        for sec in re.split(r"(?m)^(?=##\s+)", text):
+            sec = sec.strip()
+            if not sec.startswith("## "):
+                continue
+            lines = sec.splitlines()
+            heading = lines[0].lstrip("# ").strip()
+            kw = next((l.strip() for l in lines[1:6] if l.lower().startswith(("keywords:", "- **keywords**", "tags:"))), "")
+            sections.append({"heading": heading, "keywords": kw})
+        timeline_items.append({"date": p.stem, "file": rel, "anchor": p == daily_files[anchor_idx], "sections": sections})
+
+    if as_json:
+        print(json.dumps({"anchor": stem, "timeline": timeline_items}, ensure_ascii=False, indent=2))
+        return 0
+
+    print(f"## timeline around {daily_files[anchor_idx].stem} ({len(timeline_items)} day(s))")
+    for item in timeline_items:
+        marker = " [ANCHOR]" if item["anchor"] else ""
+        print(f"- {item['date']}{marker} -> {item['file']}")
+        for sec in item["sections"]:
+            kw = f" ({sec['keywords']})" if sec["keywords"] else ""
+            print(f"  * {sec['heading']}{kw}")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Deterministic BM25 search across Locus without loading full files.")
+    parser.add_argument("query", nargs="?", default="", help="Keywords to search for (optional with --timeline)")
+    parser.add_argument("--scope", default="all", help="Comma-separated scopes: knowledge,docs,skills,inbox,journal, or all")
+    parser.add_argument("--limit", type=int, default=5, help="Max results per scope (default: 5)")
+    parser.add_argument("--domain", default="", help="Optional domain filter for knowledge cards")
+    parser.add_argument("--active-only", action="store_true", help="Exclude superseded/deprecated/stale knowledge cards")
+    parser.add_argument("--compact", action="store_true", help="Output 1-line compact index (minimal token cost)")
+    parser.add_argument("--timeline", default="", help="Show chronological journal neighbors around a YYYY-MM-DD date or path")
+    parser.add_argument("--window", type=int, default=3, help="Number of neighbor days on each side for --timeline (default: 3)")
+    parser.add_argument("--budget", type=int, default=0, help="Optional max output character budget (0 = unlimited)")
+    parser.add_argument("--json", action="store_true", help="Output structured JSON")
+    args = parser.parse_args()
+
+    if args.limit <= 0:
+        print("--limit must be a positive integer.", file=sys.stderr)
+        return 1
+
+    if args.timeline:
+        return render_timeline(args.timeline, window=max(0, args.window), as_json=args.json)
+
+    terms = _query_terms(args.query)
+    if not terms:
+        print("Empty query.", file=sys.stderr)
+        return 1
+
+    scopes = ALL_SCOPES if args.scope == "all" else tuple(s.strip() for s in args.scope.split(",") if s.strip())
+    collectors = {
+        "knowledge": lambda: collect_knowledge(args.domain, args.active_only),
+        "docs": collect_docs,
+        "skills": collect_skills,
+        "inbox": collect_inbox,
+        "journal": lambda: collect_journal(terms),
+    }
+
+    results_by_scope: dict[str, list[tuple[float, SearchDoc]]] = {}
+    for scope in scopes:
+        fn = collectors.get(scope)
+        if not fn:
+            print(f"Unknown scope: {scope}", file=sys.stderr)
+            return 1
+        ranked = _bm25_rank(fn(), terms)[: args.limit]
+        if ranked:
+            results_by_scope[scope] = ranked
+
+    if args.json:
+        payload = {
+            "query": terms,
+            "results": {
+                scope: [
+                    {"score": round(score, 3), **(doc.raw or {"text": doc.render_text})}
+                    for score, doc in items
+                ]
+                for scope, items in results_by_scope.items()
+            },
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    if not results_by_scope:
+        print(f"No matches in Locus for: {' '.join(terms)}")
+        return 0
+
+    out_chunks: list[str] = []
+    used_chars = 0
+    budget_exhausted = False
+    for scope, items in results_by_scope.items():
+        if budget_exhausted:
+            break
+        header = f"## {scope} ({len(items)})"
+        if args.budget > 0 and used_chars + len(header) + 2 > args.budget:
+            break
+        section_lines = [header]
+        used_chars += len(header) + 1
+        for score, doc in items:
+            body = doc.compact_text if (args.compact and doc.compact_text) else doc.render_text
+            line = f"{body} [score:{score:.2f}]"
+            if args.budget > 0 and used_chars + len(line) + 2 > args.budget:
+                section_lines.append("- ... (truncated by --budget)")
+                budget_exhausted = True
+                break
+            section_lines.append(line)
+            used_chars += len(line) + 1
+        out_chunks.append("\n".join(section_lines))
+
+    print("\n".join(out_chunks))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
