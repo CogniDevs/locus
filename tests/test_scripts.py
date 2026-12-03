@@ -50,7 +50,7 @@ class LocusScriptsTest(unittest.TestCase):
         for label in ("Antigravity / Gemini", "Claude Code", "OpenAI Codex", "OpenCode"):
             self.assertIn(label, res.stdout)
 
-    def test_auto_log_and_add_locus_in_temp_dir(self) -> None:
+    def test_auto_log_deduplicates_in_temp_dir(self) -> None:
         sys.path.insert(0, str(SCRIPTS_DIR))
         import importlib
         auto_log = importlib.import_module("auto-log")
@@ -76,6 +76,46 @@ class LocusScriptsTest(unittest.TestCase):
             self.assertEqual(txt.count("## Test Topic"), 1)
             self.assertEqual(txt.count("First bullet"), 1)
             self.assertIn("Second bullet", txt)
+
+    def test_add_locus_creates_and_prevents_duplicates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            res = _run(
+                "add-locus.py",
+                "--root",
+                str(tmp_root),
+                "--kind",
+                "gotchas",
+                "--slug",
+                "sample-bug",
+                "--title",
+                "Sample Bug",
+                "--tags",
+                "alpha,beta",
+                "--recall-when",
+                "on timeout",
+                "--pinned",
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue((tmp_root / "knowledge" / "gotchas" / "sample-bug.md").is_file())
+            idx = json.loads((tmp_root / "knowledge" / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(idx), 1)
+            self.assertEqual(idx[0]["id"], "gotcha-sample-bug")
+            self.assertEqual(idx[0]["recall_when"], ["on timeout"])
+            self.assertTrue(idx[0]["pinned"])
+
+            dup = _run(
+                "add-locus.py",
+                "--root",
+                str(tmp_root),
+                "--kind",
+                "gotchas",
+                "--slug",
+                "sample-bug",
+                "--title",
+                "Sample Bug",
+            )
+            self.assertNotEqual(dup.returncode, 0)
 
 
 if __name__ == "__main__":

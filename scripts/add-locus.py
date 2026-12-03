@@ -32,8 +32,10 @@ def main() -> int:
     parser.add_argument("--related", default="", help="Comma-separated related card IDs")
     parser.add_argument("--pinned", action="store_true", help="Pin card so it is protected from stale/archive transitions")
     parser.add_argument("--body", default="", help="Optional markdown body (uses a clean template if omitted)")
+    parser.add_argument("--root", default="", help="Optional repository root override (default: script parent)")
     args = parser.parse_args()
 
+    repo_root = Path(args.root).resolve() if args.root else REPO_ROOT
     slug = _slugify(args.slug)
     if not slug:
         print("Invalid --slug: must contain ASCII letters or digits.", file=sys.stderr)
@@ -42,8 +44,8 @@ def main() -> int:
     prefix = {"cards": "card", "gotchas": "gotcha", "patterns": "pattern"}[args.kind]
     entry_id = f"{prefix}-{slug}"
     rel_file = f"knowledge/{args.kind}/{slug}.md"
-    target_path = REPO_ROOT / rel_file
-    index_path = REPO_ROOT / "knowledge" / "index.json"
+    target_path = repo_root / rel_file
+    index_path = repo_root / "knowledge" / "index.json"
 
     if target_path.exists():
         print(f"Card already exists: {rel_file}", file=sys.stderr)
