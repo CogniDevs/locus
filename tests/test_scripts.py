@@ -377,6 +377,90 @@ class LocusScriptsTest(unittest.TestCase):
             self.assertIn("- **Changes**:", txt)
             self.assertIn("  - Change 1", txt)
 
+    def test_session_hooks_start_and_stop(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        hook_common = importlib.import_module("hook_common")
+        hook_start = importlib.import_module("hook-session-start")
+        hook_stop = importlib.import_module("hook-session-stop")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            (tmp_root / "hubs").mkdir()
+            (tmp_root / "hubs" / "alpha.md").write_text("# Alpha Hub\n", encoding="utf-8")
+            (tmp_root / "hubs" / "ai.md").write_text("# AI Hub\n", encoding="utf-8")
+            (tmp_root / "knowledge").mkdir()
+            (tmp_root / "knowledge" / "index.json").write_text(
+                json.dumps([
+                    {"id": "gotcha-alpha", "title": "Alpha Gotcha", "domain": "alpha", "level": "MUST", "file": "knowledge/gotchas/alpha.md"},
+                    {"id": "card-agentic", "title": "Agentic Card", "domain": "agentic-ai", "level": "MUST", "file": "knowledge/cards/agentic.md"},
+                    {"id": "card-other", "title": "Other Card", "domain": "beta", "level": "SHOULD", "file": "knowledge/cards/other.md"},
+                ]),
+                encoding="utf-8",
+            )
+
+            # Substring "ai" inside "main" must NOT falsely match hubs/ai.md
+            hub_main, _, _ = hook_common.infer_context(["/work/main-app"], None, root=tmp_root)
+            self.assertIsNone(hub_main)
+
+            # Drive root and string workspacePaths edge cases
+            _, _, lbl_drive = hook_common.infer_context(["D:\\"], None, root=tmp_root)
+            self.assertEqual(lbl_drive, "D:")
+            _, dom_hyphen, _ = hook_common.infer_context("/work/agentic-ai", None, root=tmp_root, cards=hook_common.load_index(tmp_root))
+            self.assertIn("agentic-ai", dom_hyphen)
+
+            out = hook_start.build_session_start_payload(
+                {"workspacePaths": ["/work/alpha-service"], "cwd": "/work/alpha-service"},
+                root=tmp_root,
+            )
+            msg = out["injectSteps"][0]["systemMessage"]["systemMessage"]
+            self.assertIn("hubs/alpha.md", msg)
+            self.assertIn("Alpha Gotcha", msg)
+            self.assertNotIn("Other Card", msg)
+
+            # Real Antigravity transcript format: <USER_REQUEST>, args (with JSON-encoded Path), GENERIC error
+            tfile = tmp_root / "transcript.jsonl"
+            tfile.write_text(
+                "\n".join([
+                    json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>\nFix AIzaSyDummyKey1234567890123456789012345\n</USER_REQUEST>\n<USER_SETTINGS_CHANGE>ignore</USER_SETTINGS_CHANGE>"}),
+                    json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": [{"name": "edit_file", "args": {"Path": "\"D:\\\\work\\\\alpha\\\\app.py\""}}]}),
+                    json.dumps({"type": "GENERIC", "status": "DONE", "content": "Command exited with code 1"}),
+                ]),
+                encoding="utf-8",
+            )
+            draft = hook_stop.process_session_stop(
+                {
+                    "conversationId": "abc12345-0000-0000",
+                    "terminationReason": "NO_TOOL_CALL",
+                    "continuationActive": False,
+                    "workspacePaths": ["/work/alpha-service"],
+                    "transcriptPath": str(tfile),
+                },
+                root=tmp_root,
+                today="2026-12-04",
+            )
+            self.assertIsNotNone(draft)
+            draft_txt = draft.read_text(encoding="utf-8")
+            self.assertIn("[REDACTED]", draft_txt)
+            self.assertNotIn("AIzaSyDummyKey", draft_txt)
+            self.assertNotIn("<USER_SETTINGS_CHANGE>", draft_txt)
+            self.assertIn("D:\\work\\alpha\\app.py", draft_txt)
+            self.assertIn("Command exited with code 1", draft_txt)
+
+            # Guards: continuationActive, non-NO_TOOL_CALL, unsafe conv_id, already journaled, worker without USER_INPUT
+            self.assertIsNone(hook_stop.process_session_stop({"continuationActive": True, "terminationReason": "NO_TOOL_CALL"}, root=tmp_root))
+            self.assertIsNone(hook_stop.process_session_stop({"continuationActive": False, "terminationReason": "ERROR"}, root=tmp_root))
+            self.assertIsNone(hook_stop.process_session_stop({"conversationId": "---", "terminationReason": "NO_TOOL_CALL", "transcriptPath": str(tfile)}, root=tmp_root))
+
+            jdir = tmp_root / "journal" / "2026-12"
+            jdir.mkdir(parents=True)
+            (jdir / "2026-12-04.md").write_text("- logged abc12345\n", encoding="utf-8")
+            self.assertIsNone(hook_stop.process_session_stop({"conversationId": "abc12345-0000", "terminationReason": "NO_TOOL_CALL", "transcriptPath": str(tfile)}, root=tmp_root, today="2026-12-04"))
+
+            tworker = tmp_root / "worker.jsonl"
+            tworker.write_text(json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": [{"name": "edit_file", "args": {"Path": "x.py"}}]}), encoding="utf-8")
+            self.assertIsNone(hook_stop.process_session_stop({"conversationId": "wrk99999", "terminationReason": "NO_TOOL_CALL", "transcriptPath": str(tworker)}, root=tmp_root, today="2026-12-04"))
+
 
 if __name__ == "__main__":
     unittest.main()

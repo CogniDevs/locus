@@ -31,6 +31,34 @@ Agents or shell hooks can append deduplicated daily entries directly into Markdo
 python scripts/auto-log.py --topic "Auth Refactor" --summary "Switched refresh flow to atomic rotation" --keywords "auth, refresh" --from-git /path/to/repo
 ```
 
+## Antigravity (`~/.gemini/config/hooks.json`)
+For zero-overhead automatic context injection on session start and silent draft capture into `inbox/` on substantive sessions, register `scripts/hook-session-start.py` and `scripts/hook-session-stop.py`:
+
+```json
+{
+  "locus-memory": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python \"/path/to/Locus/scripts/hook-session-start.py\"",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python \"/path/to/Locus/scripts/hook-session-stop.py\"",
+        "timeout": 10
+      }
+    ]
+  }
+}
+```
+
+- `hook-session-start.py` dynamically matches `workspacePaths`/`cwd` against `hubs/*.md` and `knowledge/index.json` domains and injects a compact ~80-token table of contents once per session.
+- `hook-session-stop.py` silently writes/updates a draft in `inbox/YYYY-MM-DD-session-<id>.md` only when the session modified files, hit errors, created `walkthrough.md`, or ran `>= 4` tool steps, returning `{}` with zero extra tokens.
+
 ## Codex / OpenCode / Cursor / Antigravity
 - Run `python scripts/connect.py --target all --apply` to attach `Locus` to Gemini/Antigravity, Claude Code, Codex, and OpenCode.
 - In CI, `.github/workflows/audit.yml` runs `unittest` and `python scripts/audit-kb.py --strict` on every push and PR.
