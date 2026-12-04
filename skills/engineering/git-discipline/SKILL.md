@@ -13,3 +13,8 @@ description: Engineering guidelines for Git commit discipline, atomic commits, a
 ## Non-Interactive Operations
 - Set `GIT_TERMINAL_PROMPT=0` in automated shells so git fails fast instead of hanging on GUI credential prompts.
 - Never run `git push --force` to shared branches (`main`, `master`) or bypass hooks (`--no-verify`) without explicit user approval.
+
+## History Hygiene & Safe Squashing
+- **Amend/Squash micro-fixups**: Fold typo, formatting, or review follow-up fixes into the unpushed or active working commit (`git commit --amend` / `git reset --soft`) instead of leaving noisy fixup trails.
+- **Checkpoint before risky edits**: Before a risky refactor, commit the last known-working state as a checkpoint so you can safely roll back; only squash after tests and builds pass.
+- **Protect released boundaries**: Never rewrite history at or below an existing release tag (`v*`), and use `--force-with-lease` (never raw `--force`) only when explicitly requested by the user.
