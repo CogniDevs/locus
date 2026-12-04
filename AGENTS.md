@@ -27,7 +27,7 @@ External projects are opened directly in their own repositories and reference `L
 - `hubs/`: Project/domain rooms ([`hubs/_template.md`](./hubs/_template.md)).
 - `memory/`: Personal profile, preferences, and active focus.
 - `journal/`: Chronological corridor (`YYYY-MM/YYYY-MM-DD.md` + `SUMMARY.md`).
-- `skills/`: Reusable playbooks (`SKILL.md`).
+- `skills/`: Reusable playbooks (`SKILL.md`): meta (`onboard`, `distill-session`), engineering (`preflight`, `code-review`, `diagnosing-bugs`, `git-discipline`, `release-notes`, `research`), writing (`humanizer`).
 - `archive/`: Cold storage for retired items ([`archive/README.md`](./archive/README.md)); never indexed.
 
 ---

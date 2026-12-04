@@ -303,6 +303,80 @@ class LocusScriptsTest(unittest.TestCase):
             self.assertEqual(rep["added"], ["skills/engineering/code-review/references/checklist.md"])
             self.assertTrue((loc / "skills" / "engineering" / "code-review" / "references" / "checklist.md").is_file())
 
+    def test_audit_schema_cycles_inline_code_and_inbox_date(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        audit_kb = importlib.import_module("audit-kb")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            (tmp_root / "knowledge" / "cards").mkdir(parents=True)
+            (tmp_root / "knowledge" / "cards" / "a.md").write_text(
+                "# A\n\nInline `[ok](./missing.md)` and real [bad](no-dot-missing.md).\n",
+                encoding="utf-8",
+            )
+            (tmp_root / "knowledge" / "cards" / "b.md").write_text("# B\n", encoding="utf-8")
+            (tmp_root / "knowledge" / "index.json").write_text(
+                json.dumps([
+                    {"id": "card-a", "file": "knowledge/cards/a.md", "tags": None, "superseded_by": "card-b", "related": ["card-a"]},
+                    {"id": "card-b", "file": "knowledge/cards/b.md", "level": "INVALID", "superseded_by": "card-a"},
+                ]),
+                encoding="utf-8",
+            )
+            _, idx_errs, _ = audit_kb.audit_index(tmp_root)
+            self.assertTrue(any("'tags' must be a list of strings" in e for e in idx_errs))
+            self.assertTrue(any("invalid 'level'" in e for e in idx_errs))
+            self.assertTrue(any("cannot reference itself" in e for e in idx_errs))
+            self.assertTrue(any("cycle detected" in e for e in idx_errs))
+
+            _, _, link_errs = audit_kb.audit_markdown_links(tmp_root)
+            self.assertEqual(len(link_errs), 1)
+            self.assertIn("no-dot-missing.md", link_errs[0])
+
+            (tmp_root / "inbox").mkdir()
+            (tmp_root / "inbox" / "2020-01-01-old.md").write_text("# Old\n", encoding="utf-8")
+            lint_warns = audit_kb.lint_wiki_health(tmp_root)
+            self.assertTrue(any("stale inbox note" in w and "2020-01-01-old.md" in w for w in lint_warns))
+
+    def test_search_json_related_full_skills_and_timeline_exact(self) -> None:
+        res = _run("search-kb.py", "progressive disclosure", "--scope", "knowledge", "--limit", "1", "--with-related", "--json")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        payload = json.loads(res.stdout)
+        self.assertTrue(any(r.get("id") == "pattern-context-economy" for r in payload.get("related", [])))
+
+        ru_skill = _run("search-kb.py", "Давай честно", "--scope", "skills", "--compact")
+        self.assertEqual(ru_skill.returncode, 0, ru_skill.stderr)
+        self.assertIn("humanizer", ru_skill.stdout)
+
+        bad_tl = _run("search-kb.py", "--timeline", "2026-12")
+        self.assertNotEqual(bad_tl.returncode, 0)
+
+    def test_add_locus_rejects_unknown_related_and_auto_log_adds_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            (tmp_root / "knowledge").mkdir(parents=True)
+            (tmp_root / "knowledge" / "index.json").write_text("[]", encoding="utf-8")
+            bad = _run(
+                "add-locus.py",
+                "--root", str(tmp_root),
+                "--kind", "cards",
+                "--slug", "x",
+                "--title", "X",
+                "--related", "card-missing",
+            )
+            self.assertNotEqual(bad.returncode, 0)
+
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        auto_log = importlib.import_module("auto-log")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            auto_log.append_journal_entry(tmp_root, "Topic", [], date_str="2026-12-04", decisions=["Dec 1"])
+            p = auto_log.append_journal_entry(tmp_root, "Topic", ["Change 1"], date_str="2026-12-04")
+            txt = p.read_text(encoding="utf-8")
+            self.assertIn("- **Changes**:", txt)
+            self.assertIn("  - Change 1", txt)
+
 
 if __name__ == "__main__":
     unittest.main()

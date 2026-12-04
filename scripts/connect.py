@@ -32,7 +32,7 @@ def _build_block(locus_root: Path) -> str:
 def _upsert_block(existing: str, block: str) -> str:
     pattern = re.compile(rf"{re.escape(START_MARKER)}.*?{re.escape(END_MARKER)}", re.DOTALL)
     if pattern.search(existing):
-        return pattern.sub(block, existing).rstrip() + "\n"
+        return pattern.sub(lambda _: block, existing).rstrip() + "\n"
     sep = "\n\n" if existing.strip() else ""
     return (existing.rstrip() + sep + block).lstrip("\n") + "\n"
 

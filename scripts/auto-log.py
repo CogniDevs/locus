@@ -17,7 +17,7 @@ def _git_today_commits(repo_path: Path, day: str) -> list[str]:
     if not (repo_path / ".git").exists():
         return []
     res = subprocess.run(
-        ["git", "-C", str(repo_path), "log", f"--since={day} 00:00:00", "--oneline", "-n", "10"],
+        ["git", "-C", str(repo_path), "log", f"--since={day} 00:00:00", f"--until={day} 23:59:59", "--oneline", "-n", "10"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -66,16 +66,17 @@ def _insert_into_section(
     verified: list[str] | None = None,
 ) -> str:
     """Insert new bullets under matching structured block headers inside an existing section."""
+    structured_headers = ("- **Decisions & Rationale**:", "- **Changes**:", "- **Gotchas / Corrections**:", "- **Verified**:")
+    is_structured = bool(decisions or gotchas or verified) or any(h in sec_text for h in structured_headers)
     block_specs = [
         ("- **Decisions & Rationale**:", decisions or []),
-        ("- **Changes**:", bullets if (decisions or gotchas or verified or "- **Changes**:" in sec_text) else []),
+        ("- **Changes**:", bullets if is_structured else []),
         ("- **Gotchas / Corrections**:", gotchas or []),
         ("- **Verified**:", verified or []),
     ]
     lines = sec_text.splitlines()
     existing_lines = {l.strip() for l in lines}
-    any_structured = any(b[1] for b in block_specs)
-    if not any_structured:
+    if not is_structured:
         for b in bullets:
             item = f"- {b.strip()}"
             if b.strip() and item not in existing_lines:
@@ -201,7 +202,7 @@ def main() -> int:
         focus_path = REPO_ROOT / "memory" / "active-focus.md"
         focus_path.parent.mkdir(parents=True, exist_ok=True)
         focus_path.write_text(
-            f"# Active Focus\n\n- **Updated**: {day}\n- **Focus**: {args.focus.strip()}\n",
+            f"# Active Focus\n\n- **Updated**: {day}\n- **Current Milestone**: {args.focus.strip()}\n",
             encoding="utf-8",
         )
         print("Updated memory/active-focus.md")

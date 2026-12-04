@@ -210,7 +210,7 @@ def collect_docs() -> list[SearchDoc]:
     docs: list[SearchDoc] = []
     for line in index_path.read_text(encoding="utf-8").splitlines():
         stripped = line.lstrip()
-        if not stripped.startswith("|") or "](" not in stripped:
+        if not stripped.startswith(("|", "- ", "* ")) or "](" not in stripped:
             continue
         clean = line.strip()
         match = re.search(r"\[([^\]]+)\]\(([^)]+)\)", clean)
@@ -238,7 +238,7 @@ def collect_skills() -> list[SearchDoc]:
         return []
     docs: list[SearchDoc] = []
     for skill_file in sorted(skills_dir.rglob("SKILL.md")):
-        head = _read_head(skill_file, max_lines=35)
+        head = _read_head(skill_file, max_lines=250)
         rel = skill_file.relative_to(REPO_ROOT).as_posix()
         name_match = re.search(r"^name:\s*(.+)$", head, re.MULTILINE)
         desc_match = re.search(r"^description:\s*(.+)$", head, re.MULTILINE)
@@ -282,6 +282,24 @@ def collect_inbox() -> list[SearchDoc]:
     return docs
 
 
+def _split_markdown_h2(text: str) -> list[str]:
+    sections: list[str] = []
+    cur: list[str] = []
+    in_fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+        if not in_fence and line.startswith("## "):
+            if cur:
+                sections.append("\n".join(cur))
+            cur = [line]
+        else:
+            cur.append(line)
+    if cur:
+        sections.append("\n".join(cur))
+    return sections
+
+
 def collect_journal(terms: list[str], max_daily: int = 180) -> list[SearchDoc]:
     journal_dir = REPO_ROOT / "journal"
     if not journal_dir.is_dir():
@@ -295,7 +313,7 @@ def collect_journal(terms: list[str], max_daily: int = 180) -> list[SearchDoc]:
     docs: list[SearchDoc] = []
     for j_file in files:
         text = j_file.read_text(encoding="utf-8", errors="replace")
-        sections = re.split(r"(?m)^(?=##\s+)", text)
+        sections = _split_markdown_h2(text)
         rel = j_file.relative_to(REPO_ROOT).as_posix()
         for sec in sections:
             sec = sec.strip()
@@ -313,10 +331,7 @@ def collect_journal(terms: list[str], max_daily: int = 180) -> list[SearchDoc]:
                 if not ls or ls == keywords_line:
                     continue
                 line_toks = _tokenize(ls)
-                if any(
-                    (t in line_toks) or (len(t) >= 4 and any(tok.startswith(t[:4]) for tok in line_toks if len(tok) >= 4))
-                    for t in terms
-                ):
+                if any((t in line_toks) or any(_fuzzy_token_match(t, tok) for tok in line_toks) for t in terms):
                     snippets.append(ls)
                     if len(snippets) >= 2:
                         break
@@ -353,11 +368,15 @@ def render_timeline(target: str, window: int = 3, as_json: bool = False) -> int:
         return 1
 
     stem = Path(target).stem if target.lower().endswith(".md") else target.strip()
+    norm_target = target.strip().replace("\\", "/").lstrip("./")
     daily_files = sorted(
         (p for p in journal_dir.rglob("*.md") if re.match(r"^\d{4}-\d{2}-\d{2}$", p.stem)),
         key=lambda p: p.stem,
     )
-    exact = next((p for p in daily_files if p.stem == stem or (stem and stem in p.as_posix())), None)
+    exact = next(
+        (p for p in daily_files if p.stem == stem or p.relative_to(REPO_ROOT).as_posix() == norm_target),
+        None,
+    )
     if exact is None:
         try:
             target_date = datetime.date.fromisoformat(stem)
@@ -463,20 +482,7 @@ def main() -> int:
         if ranked:
             results_by_scope[scope] = ranked
 
-    if args.json:
-        payload = {
-            "query": terms,
-            "results": {
-                scope: [
-                    {"score": round(score, 3), **(doc.raw or {"text": doc.render_text})}
-                    for score, doc in items
-                ]
-                for scope, items in results_by_scope.items()
-            },
-        }
-        print(json.dumps(payload, ensure_ascii=False, indent=2))
-        return 0
-
+    related_raw: list[dict] = []
     related_lines: list[str] = []
     if args.with_related and "knowledge" in results_by_scope:
         all_k = collect_knowledge("", args.active_only)
@@ -490,11 +496,28 @@ def main() -> int:
                 seen_rel.add(rid)
                 rd = by_id[rid]
                 rraw = rd.raw or {}
+                related_raw.append(rraw)
                 related_lines.append(f"- [related] [{rid}] {rraw.get('title')} -> {rraw.get('file')}")
                 if len(related_lines) >= 3:
                     break
             if len(related_lines) >= 3:
                 break
+
+    if args.json:
+        payload: dict[str, object] = {
+            "query": terms,
+            "results": {
+                scope: [
+                    {"score": round(score, 3), **(doc.raw or {"text": doc.render_text})}
+                    for score, doc in items
+                ]
+                for scope, items in results_by_scope.items()
+            },
+        }
+        if args.with_related:
+            payload["related"] = related_raw
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
 
     if not results_by_scope:
         print(f"No matches in Locus for: {' '.join(terms)}")

@@ -8,7 +8,7 @@ Complete these 4 steps before writing implementation code on non-trivial tasks. 
 ## 1. Gather References & Contradiction Check
 - **Closed / Work repo**: Inspect existing modules, shared helpers, contracts, and `git log` inside the repository.
 - **Personal / OSS repo**: Combine internal codebase patterns with external open-source references and any user-provided links.
-- **Contradiction Check (`--challenge`)**: Query `python scripts/search-kb.py "<keywords>" --scope knowledge,journal --compact` to confirm the proposed plan does not contradict existing `MUST`/`SHOULD` rules, prior architectural decisions, or known gotchas.
+- **Contradiction Check**: Query `python scripts/search-kb.py "<keywords>" --scope knowledge,journal --compact` to confirm the proposed plan does not contradict existing `MUST`/`SHOULD` rules, prior architectural decisions, or known gotchas.
 
 ## 2. Solution Model & Scope
 - **Decision Ladder (Anti-Overengineering)**: before inventing new abstractions, check in order: (1) is this actually needed (YAGNI)? (2) does it already exist in the codebase? (3) does the language/stdlib or an installed dependency handle it? (4) can it stay a small direct change without a new layer?

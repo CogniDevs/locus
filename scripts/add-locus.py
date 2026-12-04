@@ -62,6 +62,15 @@ def main() -> int:
     recall_when = split_csv(args.recall_when)
     related = split_csv(args.related)
 
+    known_ids = {str(e.get("id", "")) for e in entries if e.get("id")}
+    unknown_related = [rid for rid in related if rid not in known_ids]
+    if unknown_related:
+        print(
+            f"Unknown --related card ID(s): {', '.join(unknown_related)}. Create or verify them in knowledge/index.json first.",
+            file=sys.stderr,
+        )
+        return 1
+
     target_path.parent.mkdir(parents=True, exist_ok=True)
     if args.body.strip():
         content = f"# {args.title}\n\n{args.body.strip()}\n"

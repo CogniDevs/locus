@@ -13,6 +13,7 @@ Inspired by gortex's audit_agent_config, Karpathy's LLM Wiki Lint, and A-MEM/Sle
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import re
 import sys
@@ -22,19 +23,22 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
+INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 
 KNOWLEDGE_SUBDIRS = ("cards", "gotchas", "patterns")
 ALLOWED_KNOWLEDGE_PREFIXES = tuple(f"knowledge/{sub}/" for sub in KNOWLEDGE_SUBDIRS)
 ALLOWED_STATUSES = {"active", "superseded", "stale", "deprecated", "archived"}
+ALLOWED_LEVELS = {"MUST", "SHOULD", "MAY"}
 SHIM_MAX_NONEMPTY_LINES = 8
 AGENTS_MAX_NONEMPTY_LINES = 200
 SKILL_MAX_NONEMPTY_LINES = 250
 CARD_MAX_NONEMPTY_LINES = 220
 INBOX_STALE_DAYS = 14
 SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("OpenAI/Anthropic key", re.compile(r"\bsk-(?:(?:ant|proj|live|svcacct)-)?[A-Za-z0-9_-]{20,}\b")),
+    ("OpenAI/Anthropic key", re.compile(r"\bsk-(?:(?:ant|proj|live|svcacct)-)?(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{20,}\b")),
     ("Google/Gemini API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("GitHub token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
+    ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
     ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("Inline access token", re.compile(r"x-access-token:[A-Za-z0-9_-]{12,}")),
     ("Private key block", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----")),
@@ -105,8 +109,24 @@ def audit_index(repo_root: Path) -> tuple[int, list[str], list[str]]:
 
         status = entry.get("status")
         pinned = entry.get("pinned")
-        if pinned is not None and not isinstance(pinned, bool):
+        if "pinned" in entry and not isinstance(pinned, bool):
             errors.append(f"knowledge/index.json ({entry_label}): 'pinned' must be a boolean")
+
+        title = entry.get("title")
+        if "title" in entry and (not isinstance(title, str) or not title.strip()):
+            errors.append(f"knowledge/index.json ({entry_label}): 'title' must be a non-empty string")
+
+        level = entry.get("level")
+        if "level" in entry and (not isinstance(level, str) or level not in ALLOWED_LEVELS):
+            errors.append(
+                f"knowledge/index.json ({entry_label}): invalid 'level' '{level}' (expected one of {sorted(ALLOWED_LEVELS)})"
+            )
+
+        for list_field in ("tags", "stack", "recall_when"):
+            if list_field in entry:
+                val = entry.get(list_field)
+                if not isinstance(val, list) or not all(isinstance(x, str) for x in val):
+                    errors.append(f"knowledge/index.json ({entry_label}): '{list_field}' must be a list of strings")
 
         if status is not None:
             if not isinstance(status, str) or status.lower() not in ALLOWED_STATUSES:
@@ -123,6 +143,7 @@ def audit_index(repo_root: Path) -> tuple[int, list[str], list[str]]:
                     warnings.append(f"knowledge/index.json ({entry_label}): card is 'stale' (candidate for refresh or archive)")
 
     # Second pass: validate optional graph references (related, superseded_by) against all known IDs.
+    superseded_map: dict[str, str] = {}
     for entry in data:
         if not isinstance(entry, dict):
             continue
@@ -133,6 +154,10 @@ def audit_index(repo_root: Path) -> tuple[int, list[str], list[str]]:
                 errors.append(
                     f"knowledge/index.json ({entry_label}): 'superseded_by' references unknown id '{superseded_by}'"
                 )
+            elif superseded_by == entry_label:
+                errors.append(f"knowledge/index.json ({entry_label}): 'superseded_by' cannot reference itself")
+            else:
+                superseded_map[entry_label] = superseded_by
         related = entry.get("related")
         if related is not None:
             if not isinstance(related, list) or not all(isinstance(r, str) for r in related):
@@ -143,6 +168,18 @@ def audit_index(repo_root: Path) -> tuple[int, list[str], list[str]]:
                         errors.append(
                             f"knowledge/index.json ({entry_label}): 'related' references unknown id '{rel_id}'"
                         )
+                    elif rel_id == entry_label:
+                        errors.append(f"knowledge/index.json ({entry_label}): 'related' cannot reference itself")
+
+    for start_id in superseded_map:
+        cur = start_id
+        visited: set[str] = set()
+        while cur in superseded_map:
+            if cur in visited:
+                errors.append(f"knowledge/index.json ({start_id}): cycle detected in 'superseded_by' chain")
+                break
+            visited.add(cur)
+            cur = superseded_map[cur]
 
     knowledge_dir = repo_root / "knowledge"
     for sub in KNOWLEDGE_SUBDIRS:
@@ -181,7 +218,7 @@ def audit_instruction_shims(repo_root: Path) -> tuple[int, list[str]]:
 
 
 def _strip_fences(text: str) -> str:
-    return FENCE_RE.sub("", text)
+    return INLINE_CODE_RE.sub("", FENCE_RE.sub("", text))
 
 
 def audit_markdown_links(repo_root: Path) -> tuple[int, int, list[str]]:
@@ -220,9 +257,7 @@ def audit_markdown_links(repo_root: Path) -> tuple[int, int, list[str]]:
         content = _strip_fences(md_path.read_text(encoding="utf-8"))
         for match in LINK_RE.finditer(content):
             raw_target = match.group(1).strip()
-            if not raw_target or raw_target.startswith(("http://", "https://", "mailto:", "#")):
-                continue
-            if not raw_target.startswith(("./", "../")):
+            if not raw_target or raw_target.startswith(("http://", "https://", "mailto:", "#", "data:", "/", "file://")):
                 continue
 
             clean_target = raw_target.split("#", 1)[0].split("?", 1)[0]
@@ -314,9 +349,10 @@ def lint_wiki_health(repo_root: Path) -> list[str]:
         indexed_paths: set[Path] = set()
         for match in LINK_RE.finditer(index_text):
             raw_target = match.group(1).strip()
-            if raw_target.startswith(("./", "../")):
+            if raw_target and not raw_target.startswith(("http://", "https://", "mailto:", "#", "data:", "/", "file://")):
                 clean = raw_target.split("#", 1)[0].split("?", 1)[0]
-                indexed_paths.add((docs_dir / clean).resolve())
+                if clean:
+                    indexed_paths.add((docs_dir / clean).resolve())
 
         for doc_md in sorted(docs_dir.rglob("*.md")):
             if doc_md.name == "INDEX.md":
@@ -327,11 +363,21 @@ def lint_wiki_health(repo_root: Path) -> list[str]:
 
     inbox_dir = repo_root / "inbox"
     if inbox_dir.is_dir():
+        today = datetime.date.today()
         now = time.time()
         stale_cutoff = INBOX_STALE_DAYS * 86400
         for md_file in sorted(inbox_dir.glob("*.md")):
             if md_file.name.upper() == "README.MD":
                 continue
+            m_date = re.match(r"^(\d{4}-\d{2}-\d{2})\b", md_file.stem)
+            if m_date:
+                try:
+                    days = (today - datetime.date.fromisoformat(m_date.group(1))).days
+                    if days > INBOX_STALE_DAYS:
+                        warnings.append(f"stale inbox note ({days}d old): 'inbox/{md_file.name}' -> distill or archive")
+                    continue
+                except ValueError:
+                    pass
             age = now - md_file.stat().st_mtime
             if age > stale_cutoff:
                 days = int(age // 86400)
