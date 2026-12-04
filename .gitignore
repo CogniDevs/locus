@@ -24,3 +24,6 @@ Thumbs.db
 .vscode/
 .idea/
 .obsidian/workspace*.json
+
+# Auto-captured session drafts
+inbox/*-session-*.md
