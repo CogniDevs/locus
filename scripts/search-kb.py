@@ -54,6 +54,17 @@ def _query_terms(query: str) -> list[str]:
     return list(dict.fromkeys(_tokenize(query)))
 
 
+def _fuzzy_token_match(term: str, tok: str) -> bool:
+    if len(term) < 4 or len(tok) < 4:
+        return False
+    if tok.startswith(term) or term.startswith(tok):
+        return True
+    if len(term) >= 5 and len(tok) >= 5 and abs(len(term) - len(tok)) <= 3:
+        prefix_len = max(4, min(len(term), len(tok)) - 2)
+        return term[:prefix_len] == tok[:prefix_len]
+    return False
+
+
 def _bm25_rank(docs: list[SearchDoc], terms: list[str], k1: float = 1.5, b: float = 0.75) -> list[tuple[float, SearchDoc]]:
     """Rank documents using Okapi BM25 with weighted title/metadata fields and prefix fallback."""
     if not docs or not terms:
@@ -72,13 +83,14 @@ def _bm25_rank(docs: list[SearchDoc], terms: list[str], k1: float = 1.5, b: floa
 
     df: Counter[str] = Counter()
     tfs: list[Counter[str]] = []
+
     for toks in doc_tokens:
         tf = Counter(toks)
         tfs.append(tf)
         for term in set(terms):
             if tf[term] > 0:
                 df[term] += 1
-            elif len(term) >= 4 and any(tok.startswith(term) or term.startswith(tok) for tok in tf if len(tok) >= 4):
+            elif len(term) >= 4 and any(_fuzzy_token_match(term, tok) for tok in tf):
                 df[term] += 1
 
     ranked: list[tuple[float, SearchDoc]] = []
@@ -88,9 +100,9 @@ def _bm25_rank(docs: list[SearchDoc], terms: list[str], k1: float = 1.5, b: floa
         for term in terms:
             freq = float(tf[term])
             if freq == 0.0 and len(term) >= 4:
-                # Lightweight prefix match fallback for Russian/English inflections.
+                # Lightweight stem-prefix fallback for Russian/English inflections.
                 prefix_hits = sum(
-                    cnt for tok, cnt in tf.items() if len(tok) >= 4 and (tok.startswith(term) or term.startswith(tok))
+                    cnt for tok, cnt in tf.items() if _fuzzy_token_match(term, tok)
                 )
                 freq = 0.6 * prefix_hits
             if freq <= 0.0:
@@ -197,7 +209,8 @@ def collect_docs() -> list[SearchDoc]:
         return []
     docs: list[SearchDoc] = []
     for line in index_path.read_text(encoding="utf-8").splitlines():
-        if not line.startswith("| ["):
+        stripped = line.lstrip()
+        if not stripped.startswith("|") or "](" not in stripped:
             continue
         clean = line.strip()
         match = re.search(r"\[([^\]]+)\]\(([^)]+)\)", clean)
@@ -466,7 +479,7 @@ def main() -> int:
 
     related_lines: list[str] = []
     if args.with_related and "knowledge" in results_by_scope:
-        all_k = collect_knowledge(args.domain, args.active_only)
+        all_k = collect_knowledge("", args.active_only)
         by_id = {str((d.raw or {}).get("id", "")): d for d in all_k if (d.raw or {}).get("id")}
         shown_ids = {str((d.raw or {}).get("id", "")) for _, d in results_by_scope["knowledge"]}
         seen_rel: set[str] = set()

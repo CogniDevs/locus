@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,7 @@ CORE_PATTERNS = (
     "examples/*.md",
     "hubs/_template.md",
     "docs/auto-save-hooks.md",
-    "skills/*/*/SKILL.md",
+    "skills/**/*.md",
 )
 
 
@@ -36,7 +37,7 @@ def _collect_core_files(root: Path, only: str = "all") -> dict[str, Path]:
     if only == "scripts":
         patterns = ("scripts/*.py", "tests/test_scripts.py")
     elif only == "skills":
-        patterns = ("skills/*/*/SKILL.md",)
+        patterns = ("skills/**/*.md",)
 
     found: dict[str, Path] = {}
     for pattern in patterns:
@@ -111,6 +112,7 @@ def main() -> int:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
+                env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
             )
             if res.returncode != 0:
                 print(f"Failed to fetch upstream '{args.upstream}': {res.stderr.strip()}", file=sys.stderr)

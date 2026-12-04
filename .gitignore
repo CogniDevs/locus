@@ -16,6 +16,7 @@ venv/
 *.sqlite
 *.sqlite3
 .cache/
+*.pre-upgrade.bak
 
 # OS / Editor
 .DS_Store

@@ -187,7 +187,7 @@ def _strip_fences(text: str) -> str:
 def audit_markdown_links(repo_root: Path) -> tuple[int, int, list[str]]:
     """Validate relative markdown links in root docs, inbox/archive READMEs, hubs/*.md, and knowledge/*.md."""
     targets: list[Path] = []
-    for rel_doc in ("AGENTS.md", "README.md", "docs/INDEX.md", "inbox/README.md", "archive/README.md"):
+    for rel_doc in ("AGENTS.md", "README.md", "README.ru.md", "docs/INDEX.md", "inbox/README.md", "archive/README.md"):
         doc_path = repo_root / rel_doc
         if doc_path.is_file():
             targets.append(doc_path)
@@ -202,7 +202,7 @@ def audit_markdown_links(repo_root: Path) -> tuple[int, int, list[str]]:
         if sub_dir.is_dir():
             targets.extend(sorted(sub_dir.rglob("*.md")))
 
-    for extra_dir_name in ("skills", "memory"):
+    for extra_dir_name in ("skills", "memory", "docs", "examples"):
         extra_dir = repo_root / extra_dir_name
         if extra_dir.is_dir():
             targets.extend(sorted(extra_dir.rglob("*.md")))
@@ -210,6 +210,8 @@ def audit_markdown_links(repo_root: Path) -> tuple[int, int, list[str]]:
     journal_readme = repo_root / "journal" / "README.md"
     if journal_readme.is_file():
         targets.append(journal_readme)
+
+    targets = list(dict.fromkeys(targets))
 
     checked_links = 0
     errors: list[str] = []
@@ -240,7 +242,7 @@ def audit_secrets(repo_root: Path) -> list[str]:
     """Scan KB text files for accidental secret or private key leaks."""
     errors: list[str] = []
     candidates: list[Path] = []
-    for root_file in ("AGENTS.md", "README.md", "CLAUDE.md", "GEMINI.md", ".cursorrules"):
+    for root_file in ("AGENTS.md", "README.md", "README.ru.md", "CLAUDE.md", "GEMINI.md", ".cursorrules"):
         p = repo_root / root_file
         if p.is_file():
             candidates.append(p)
@@ -249,7 +251,7 @@ def audit_secrets(repo_root: Path) -> list[str]:
         for py_path in sorted(scripts_dir.glob("*.py")):
             if py_path.name != "audit-kb.py":
                 candidates.append(py_path)
-    for root_name in ("knowledge", "journal", "memory", "skills", "docs", "inbox", "hubs", "archive"):
+    for root_name in ("knowledge", "journal", "memory", "skills", "docs", "inbox", "hubs", "archive", "examples"):
         root_dir = repo_root / root_name
         if not root_dir.is_dir():
             continue

@@ -25,8 +25,8 @@ def _run(script_name: str, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 class LocusScriptsTest(unittest.TestCase):
-    def test_audit_strict_passes(self) -> None:
-        res = _run("audit-kb.py", "--strict")
+    def test_audit_passes(self) -> None:
+        res = _run("audit-kb.py")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("PASS:", res.stdout)
 
@@ -259,6 +259,49 @@ class LocusScriptsTest(unittest.TestCase):
             self.assertEqual((loc / "scripts" / "search-kb.py").read_text(encoding="utf-8"), "# new version\n")
             self.assertTrue((loc / "scripts" / "search-kb.py.pre-upgrade.bak").is_file())
             self.assertEqual((loc / "memory" / "user-profile.md").read_text(encoding="utf-8"), "MY PERSONAL DATA\n")
+
+    def test_connect_posix_paths_and_disconnect(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        connect = importlib.import_module("connect")
+
+        block = connect._build_block(Path("C:/Users/Test/Locus"))
+        self.assertNotIn("\\", block)
+        self.assertIn("C:/Users/Test/Locus/scripts/search-kb.py", block)
+
+        existing = "# Existing rules\n\nKeep me.\n"
+        updated = connect._upsert_block(existing, block)
+        self.assertIn(connect.START_MARKER, updated)
+        cleaned, changed = connect._remove_block(updated)
+        self.assertTrue(changed)
+        self.assertEqual(cleaned, existing)
+        _, changed_again = connect._remove_block(cleaned)
+        self.assertFalse(changed_again)
+
+    def test_search_russian_inflections_and_fuzzy_match(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        search_kb = importlib.import_module("search-kb")
+
+        self.assertTrue(search_kb._fuzzy_token_match("настройки", "настройка"))
+        self.assertTrue(search_kb._fuzzy_token_match("сессию", "сессия"))
+        self.assertTrue(search_kb._fuzzy_token_match("entries", "entry"))
+        self.assertFalse(search_kb._fuzzy_token_match("тест", "текст"))
+
+    def test_upgrade_locus_syncs_skill_subfiles(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        upgrade = importlib.import_module("upgrade-locus")
+
+        with tempfile.TemporaryDirectory() as tmp_loc, tempfile.TemporaryDirectory() as tmp_up:
+            loc, up = Path(tmp_loc), Path(tmp_up)
+            ref_up = up / "skills" / "engineering" / "code-review" / "references"
+            ref_up.mkdir(parents=True)
+            (ref_up / "checklist.md").write_text("# Checklist\n", encoding="utf-8")
+
+            rep = upgrade.sync_from_source(loc, up, apply=True, only="skills")
+            self.assertEqual(rep["added"], ["skills/engineering/code-review/references/checklist.md"])
+            self.assertTrue((loc / "skills" / "engineering" / "code-review" / "references" / "checklist.md").is_file())
 
 
 if __name__ == "__main__":

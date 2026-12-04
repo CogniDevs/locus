@@ -7,7 +7,7 @@ A Git-first Memory Palace starter pack for AI coding agents (Antigravity, Claude
 Clone this repository once, run a 2-minute onboarding interview with your assistant, and give it persistent memory, deterministic BM25 search, self-correction rules, and secret-leak checks. Plain Markdown, JSON, and Python stdlib — no external databases or background services.
 
 > [!WARNING]
-> Keep your personal fork or clone **private** before adding project notes, work conventions, or personal preferences.
+> Click **[Use this template](https://github.com/CogniDevs/locus/generate)** -> **Create a new repository (Private)** or clone into a new **private** repository before adding project notes, work conventions, or personal preferences. Do **not** use GitHub's *Fork* button (forks of public repositories cannot be switched to Private).
 
 ---
 
@@ -26,9 +26,9 @@ Locus separates knowledge into isolated layers (*Method of Loci*) instead of loa
 
 ## Quick Start
 
-1. **Clone into your own private repository**:
+1. **Create your own private repository** (click **[Use this template](https://github.com/CogniDevs/locus/generate)** -> **Create a new repository (Private)** on GitHub, then clone it):
    ```bash
-   git clone https://github.com/CogniDevs/locus.git my-locus
+   git clone https://github.com/<your-username>/my-locus.git
    cd my-locus
    ```
 
@@ -51,6 +51,11 @@ Locus separates knowledge into isolated layers (*Method of Loci*) instead of loa
    python scripts/connect.py --apply   # apply global pointer
    ```
    External project repos stay completely unaware of `Locus` (**One-Way Visibility**). See [`examples/`](./examples/README.md) for a populated sample room, card, and journal entry.
+
+5. **Everyday conversational triggers** (no slash commands required):
+   - *"Distill this session into Locus"* — summarizes decisions, gotchas, and verified results into `journal/` and `memory/active-focus.md`.
+   - *"Remember this gotcha"* — creates or updates a card in `knowledge/gotchas/` and `knowledge/index.json`.
+   - *"Update my rules so you don't repeat this"* — adds a preference or guardrail to `memory/user-preferences.md`.
 
 ---
 
