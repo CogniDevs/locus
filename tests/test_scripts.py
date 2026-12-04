@@ -461,6 +461,262 @@ class LocusScriptsTest(unittest.TestCase):
             tworker.write_text(json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": [{"name": "edit_file", "args": {"Path": "x.py"}}]}), encoding="utf-8")
             self.assertIsNone(hook_stop.process_session_stop({"conversationId": "wrk99999", "terminationReason": "NO_TOOL_CALL", "transcriptPath": str(tworker)}, root=tmp_root, today="2026-12-04"))
 
+    def test_auto_log_focus_preserves_sections_and_fences_and_per_block_dedup(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        auto_log = importlib.import_module("auto-log")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            focus_path = tmp_root / "memory" / "active-focus.md"
+            focus_path.parent.mkdir(parents=True)
+            focus_path.write_text(
+                "# Active Focus\n\n- **Updated**: 2026-12-01\n- **Current Milestone**: Old focus\n\n## Next Steps\n- Keep this task\n",
+                encoding="utf-8",
+            )
+            auto_log.update_active_focus(tmp_root, "New milestone", "2026-12-04")
+            focus_txt = focus_path.read_text(encoding="utf-8")
+            self.assertIn("- **Updated**: 2026-12-04", focus_txt)
+            self.assertIn("- **Current Milestone**: New milestone", focus_txt)
+            self.assertIn("## Next Steps", focus_txt)
+            self.assertIn("- Keep this task", focus_txt)
+            self.assertNotIn("Old focus", focus_txt)
+
+            jdir = tmp_root / "journal" / "2026-12"
+            jdir.mkdir(parents=True)
+            jfile = jdir / "2026-12-04.md"
+            jfile.write_text(
+                "# 2026-12-04\n\n"
+                "## Fenced Topic\n"
+                "- **Changes**:\n"
+                "  - Initial\n\n"
+                "```markdown\n"
+                "## Fake Heading Inside Fence\n"
+                "```\n\n"
+                "## Next Topic\n"
+                "- **Changes**:\n"
+                "  - Unrelated\n",
+                encoding="utf-8",
+            )
+            auto_log.append_journal_entry(
+                tmp_root,
+                "Fenced Topic",
+                [],
+                date_str="2026-12-04",
+                decisions=["Same item"],
+                verified=["Same item"],
+            )
+            auto_log.append_journal_entry(
+                tmp_root,
+                "Fenced Topic",
+                [],
+                date_str="2026-12-04",
+                decisions=["Same item", "Second decision"],
+            )
+            jtxt = jfile.read_text(encoding="utf-8")
+            self.assertIn("## Fake Heading Inside Fence", jtxt)
+            self.assertLess(jtxt.index("Second decision"), jtxt.index("## Next Topic"))
+            # Same item allowed once in Decisions and once in Verified (per-block dedup)
+            self.assertEqual(jtxt.count("  - Same item"), 2)
+
+    def test_hooks_filter_inactive_must_cards_and_detect_edit_tools(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        hook_start = importlib.import_module("hook-session-start")
+        hook_stop = importlib.import_module("hook-session-stop")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            (tmp_root / "knowledge").mkdir()
+            (tmp_root / "knowledge" / "index.json").write_text(
+                json.dumps([
+                    {"id": "card-active", "title": "Active MUST", "domain": "alpha", "level": "MUST", "status": "active", "file": "knowledge/cards/a.md"},
+                    {"id": "card-stale", "title": "Stale MUST", "domain": "alpha", "level": "MUST", "status": "stale", "file": "knowledge/cards/s.md"},
+                    {"id": "card-sup", "title": "Superseded MUST", "domain": "alpha", "level": "MUST", "status": "superseded", "file": "knowledge/cards/u.md"},
+                    {"id": "card-arch", "title": "Archived MUST", "domain": "alpha", "level": "MUST", "status": "archived", "file": "knowledge/cards/r.md"},
+                ]),
+                encoding="utf-8",
+            )
+            for payload_in in (
+                {"workspacePaths": ["/work/alpha-app"], "cwd": "/work/alpha-app"},
+                {"workspacePaths": ["/work/unrelated"], "cwd": "/work/unrelated"},
+            ):
+                out = hook_start.build_session_start_payload(payload_in, root=tmp_root)
+                msg = out["injectSteps"][0]["systemMessage"]["systemMessage"]
+                self.assertIn("Active MUST", msg)
+                self.assertNotIn("Stale MUST", msg)
+                self.assertNotIn("Superseded MUST", msg)
+                self.assertNotIn("Archived MUST", msg)
+
+            tfile = tmp_root / "transcript_tools.jsonl"
+            tfile.write_text(
+                "\n".join([
+                    json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>\nUpdate files\n</USER_REQUEST>"}),
+                    json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": [
+                        {"name": "replace_file_content", "args": {"TargetFile": "/work/a.py"}},
+                        {"name": "Edit", "args": {"file_path": "/work/b.py"}},
+                        {"name": "Write", "args": {"path": "/work/c.py"}},
+                    ]}),
+                ]),
+                encoding="utf-8",
+            )
+            draft = hook_stop.process_session_stop(
+                {
+                    "conversationId": "tools1234",
+                    "terminationReason": "NO_TOOL_CALL",
+                    "continuationActive": False,
+                    "workspacePaths": ["/work"],
+                    "transcriptPath": str(tfile),
+                },
+                root=tmp_root,
+                today="2026-12-04",
+            )
+            self.assertIsNotNone(draft)
+            draft_txt = draft.read_text(encoding="utf-8")
+            self.assertIn("/work/a.py", draft_txt)
+            self.assertIn("/work/b.py", draft_txt)
+            self.assertIn("/work/c.py", draft_txt)
+
+    def test_audit_and_search_root_ranking_and_related_filtering(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        search_kb = importlib.import_module("search-kb")
+        self.assertFalse(search_kb._fuzzy_token_match("проверка", "провод"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            (tmp_root / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
+            (tmp_root / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+            (tmp_root / "GEMINI.md").write_text("@AGENTS.md\n", encoding="utf-8")
+            (tmp_root / ".cursorrules").write_text("Follow AGENTS.md.\n", encoding="utf-8")
+            (tmp_root / "docs").mkdir()
+            (tmp_root / "docs" / "INDEX.md").write_text("# Docs\n", encoding="utf-8")
+            (tmp_root / "knowledge" / "cards").mkdir(parents=True)
+            (tmp_root / "knowledge" / "cards" / "exact.md").write_text("# Exact\n\nContains alpha token.\n", encoding="utf-8")
+            (tmp_root / "knowledge" / "cards" / "fuzzy.md").write_text("# Fuzzy\n\nContains alphabet alphanumeric alphabetical.\n", encoding="utf-8")
+            (tmp_root / "knowledge" / "cards" / "rel-ok.md").write_text("# Rel OK\n\nActive related card.\n", encoding="utf-8")
+            (tmp_root / "knowledge" / "cards" / "rel-sup.md").write_text("# Rel Sup\n\nSuperseded related card.\n", encoding="utf-8")
+            (tmp_root / "knowledge" / "index.json").write_text(
+                json.dumps([
+                    {"id": "card-exact", "title": "Exact Card", "file": "knowledge/cards/exact.md", "status": "active", "related": ["card-rel-ok", "card-rel-sup"]},
+                    {"id": "card-fuzzy", "title": "Fuzzy Card", "file": "knowledge/cards/fuzzy.md", "status": "active"},
+                    {"id": "card-rel-ok", "title": "Active Related", "file": "knowledge/cards/rel-ok.md", "status": "active"},
+                    {"id": "card-rel-sup", "title": "Superseded Related", "file": "knowledge/cards/rel-sup.md", "status": "superseded", "superseded_by": "card-rel-ok"},
+                ]),
+                encoding="utf-8",
+            )
+
+            audit_res = _run("audit-kb.py", "--root", str(tmp_root), "--strict")
+            self.assertEqual(audit_res.returncode, 0, audit_res.stdout + audit_res.stderr)
+            self.assertIn("PASS:", audit_res.stdout)
+
+            search_res = _run("search-kb.py", "--root", str(tmp_root), "alpha", "--scope", "knowledge", "--limit", "1", "--with-related", "--json")
+            self.assertEqual(search_res.returncode, 0, search_res.stderr)
+            payload = json.loads(search_res.stdout)
+            hits = payload["results"]["knowledge"]
+            self.assertEqual(hits[0]["id"], "card-exact")
+            rel_ids = [r["id"] for r in payload.get("related", [])]
+            self.assertIn("card-rel-ok", rel_ids)
+            self.assertNotIn("card-rel-sup", rel_ids)
+
+    def test_upgrade_locus_warns_on_gitignore_drift_and_preserves_backup(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        upgrade = importlib.import_module("upgrade-locus")
+
+        with tempfile.TemporaryDirectory() as tmp_loc, tempfile.TemporaryDirectory() as tmp_up:
+            loc, up = Path(tmp_loc), Path(tmp_up)
+            (loc / "scripts").mkdir(parents=True)
+            (up / "scripts").mkdir(parents=True)
+            (loc / "scripts" / "search-kb.py").write_text("# v1\n", encoding="utf-8")
+            (loc / "scripts" / "search-kb.py.pre-upgrade.bak").write_text("# original backup\n", encoding="utf-8")
+            (up / "scripts" / "search-kb.py").write_text("# v2\n", encoding="utf-8")
+            (loc / ".gitignore").write_text("*.pyc\n", encoding="utf-8")
+            (up / ".gitignore").write_text("*.pyc\ninbox/*-session-*.md\n", encoding="utf-8")
+
+            rep = upgrade.sync_from_source(loc, up, apply=True, backup=True)
+            self.assertTrue(any(".gitignore" in w and "inbox/*-session-*.md" in w for w in rep["warnings"]))
+            self.assertEqual((loc / "scripts" / "search-kb.py.pre-upgrade.bak").read_text(encoding="utf-8"), "# original backup\n")
+            self.assertTrue((loc / "scripts" / "search-kb.py.pre-upgrade.1.bak").is_file())
+            self.assertTrue(any("pre-upgrade.bak" in w for w in rep["warnings"]))
+
+    def test_hooks_claude_and_codex_formats(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        hook_start = importlib.import_module("hook-session-start")
+        hook_stop = importlib.import_module("hook-session-stop")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            (tmp_root / "knowledge").mkdir()
+            (tmp_root / "knowledge" / "index.json").write_text(
+                json.dumps([
+                    {"id": "card-1", "title": "Alpha Rule", "domain": "alpha", "level": "MUST", "status": "active", "file": "knowledge/cards/a.md"},
+                ]),
+                encoding="utf-8",
+            )
+            claude_out = hook_start.build_session_start_payload(
+                {"hook_event_name": "SessionStart", "session_id": "sess_abc123", "cwd": "/work/alpha"},
+                root=tmp_root,
+            )
+            self.assertIn("hookSpecificOutput", claude_out)
+            self.assertEqual(claude_out["hookSpecificOutput"]["hookEventName"], "SessionStart")
+            self.assertIn("Alpha Rule", claude_out["hookSpecificOutput"]["additionalContext"])
+
+            codex_out = hook_start.build_session_start_payload(
+                {"hook_event_name": "SessionStart", "session_id": "cdx_1234", "cwd": "/work/alpha", "model": "gpt-5"},
+                root=tmp_root,
+            )
+            self.assertIn("hookSpecificOutput", codex_out)
+            self.assertIn("Alpha Rule", codex_out["hookSpecificOutput"]["additionalContext"])
+
+            # Claude Code JSONL transcript
+            ct = tmp_root / "claude.jsonl"
+            ct.write_text(
+                "\n".join([
+                    json.dumps({"type": "user", "message": {"role": "user", "content": "Fix auth bug"}}),
+                    json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+                        {"type": "tool_use", "name": "Edit", "input": {"file_path": "/work/alpha/auth.py"}}
+                    ]}}),
+                ]),
+                encoding="utf-8",
+            )
+            self.assertIsNone(
+                hook_stop.process_session_stop(
+                    {"hook_event_name": "Stop", "session_id": "sess_abc123", "stop_hook_active": True, "transcript_path": str(ct)},
+                    root=tmp_root,
+                    today="2026-12-04",
+                )
+            )
+            cdraft = hook_stop.process_session_stop(
+                {"hook_event_name": "Stop", "session_id": "sess_abc123", "stop_hook_active": False, "cwd": "/work/alpha", "transcript_path": str(ct)},
+                root=tmp_root,
+                today="2026-12-04",
+            )
+            self.assertIsNotNone(cdraft)
+            ctxt = cdraft.read_text(encoding="utf-8")
+            self.assertIn("Fix auth bug", ctxt)
+            self.assertIn("/work/alpha/auth.py", ctxt)
+
+            # Codex JSONL transcript
+            xt = tmp_root / "codex.jsonl"
+            xt.write_text(
+                "\n".join([
+                    json.dumps({"type": "event_msg", "payload": {"type": "user_message", "message": "Refactor router"}}),
+                    json.dumps({"type": "response_item", "payload": {"type": "function_call", "name": "write_file", "arguments": json.dumps({"path": "/work/alpha/router.py"})}}),
+                ]),
+                encoding="utf-8",
+            )
+            xdraft = hook_stop.process_session_stop(
+                {"hook_event_name": "Stop", "session_id": "cdx998877", "model": "gpt-5", "cwd": "/work/alpha", "transcript_path": str(xt)},
+                root=tmp_root,
+                today="2026-12-04",
+            )
+            self.assertIsNotNone(xdraft)
+            xtxt = xdraft.read_text(encoding="utf-8")
+            self.assertIn("Refactor router", xtxt)
+            self.assertIn("/work/alpha/router.py", xtxt)
+
 
 if __name__ == "__main__":
     unittest.main()

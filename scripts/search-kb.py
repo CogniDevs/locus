@@ -59,8 +59,10 @@ def _fuzzy_token_match(term: str, tok: str) -> bool:
         return False
     if tok.startswith(term) or term.startswith(tok):
         return True
+    if (term.endswith("ies") and tok == term[:-3] + "y") or (tok.endswith("ies") and term == tok[:-3] + "y"):
+        return True
     if len(term) >= 5 and len(tok) >= 5 and abs(len(term) - len(tok)) <= 3:
-        prefix_len = max(4, min(len(term), len(tok)) - 2)
+        prefix_len = max(5, min(len(term), len(tok)) - 2)
         return term[:prefix_len] == tok[:prefix_len]
     return False
 
@@ -104,7 +106,7 @@ def _bm25_rank(docs: list[SearchDoc], terms: list[str], k1: float = 1.5, b: floa
                 prefix_hits = sum(
                     cnt for tok, cnt in tf.items() if _fuzzy_token_match(term, tok)
                 )
-                freq = 0.6 * prefix_hits
+                freq = min(0.8, 0.4 * prefix_hits)
             if freq <= 0.0:
                 continue
 
@@ -128,8 +130,8 @@ def _read_head(path: Path, max_lines: int = 120) -> str:
         return ""
 
 
-def collect_knowledge(domain_filter: str = "", active_only: bool = False) -> list[SearchDoc]:
-    index_path = REPO_ROOT / "knowledge" / "index.json"
+def collect_knowledge(domain_filter: str = "", active_only: bool = False, repo_root: Path = REPO_ROOT) -> list[SearchDoc]:
+    index_path = repo_root / "knowledge" / "index.json"
     if not index_path.is_file():
         return []
     entries = json.loads(index_path.read_text(encoding="utf-8"))
@@ -143,7 +145,7 @@ def collect_knowledge(domain_filter: str = "", active_only: bool = False) -> lis
             continue
 
         rel_file = str(entry.get("file", ""))
-        file_path = REPO_ROOT / rel_file
+        file_path = repo_root / rel_file
         body_text = _read_head(file_path, max_lines=220) if file_path.is_file() else ""
 
         meta_text = " ".join(
@@ -203,8 +205,8 @@ def collect_knowledge(domain_filter: str = "", active_only: bool = False) -> lis
     return docs
 
 
-def collect_docs() -> list[SearchDoc]:
-    index_path = REPO_ROOT / "docs" / "INDEX.md"
+def collect_docs(repo_root: Path = REPO_ROOT) -> list[SearchDoc]:
+    index_path = repo_root / "docs" / "INDEX.md"
     if not index_path.is_file():
         return []
     docs: list[SearchDoc] = []
@@ -232,14 +234,14 @@ def collect_docs() -> list[SearchDoc]:
     return docs
 
 
-def collect_skills() -> list[SearchDoc]:
-    skills_dir = REPO_ROOT / "skills"
+def collect_skills(repo_root: Path = REPO_ROOT) -> list[SearchDoc]:
+    skills_dir = repo_root / "skills"
     if not skills_dir.is_dir():
         return []
     docs: list[SearchDoc] = []
     for skill_file in sorted(skills_dir.rglob("SKILL.md")):
         head = _read_head(skill_file, max_lines=250)
-        rel = skill_file.relative_to(REPO_ROOT).as_posix()
+        rel = skill_file.relative_to(repo_root).as_posix()
         name_match = re.search(r"^name:\s*(.+)$", head, re.MULTILINE)
         desc_match = re.search(r"^description:\s*(.+)$", head, re.MULTILINE)
         name = (name_match.group(1).strip().strip("'\"") if name_match else skill_file.parent.name)
@@ -258,8 +260,8 @@ def collect_skills() -> list[SearchDoc]:
     return docs
 
 
-def collect_inbox() -> list[SearchDoc]:
-    inbox_dir = REPO_ROOT / "inbox"
+def collect_inbox(repo_root: Path = REPO_ROOT) -> list[SearchDoc]:
+    inbox_dir = repo_root / "inbox"
     if not inbox_dir.is_dir():
         return []
     docs: list[SearchDoc] = []
@@ -267,7 +269,7 @@ def collect_inbox() -> list[SearchDoc]:
         if md_file.name.upper() == "README.MD":
             continue
         head = _read_head(md_file, max_lines=40)
-        rel = md_file.relative_to(REPO_ROOT).as_posix()
+        rel = md_file.relative_to(repo_root).as_posix()
         title = next((l.lstrip("# ").strip() for l in head.splitlines() if l.startswith("#")), md_file.name)
         docs.append(
             SearchDoc(
@@ -300,8 +302,8 @@ def _split_markdown_h2(text: str) -> list[str]:
     return sections
 
 
-def collect_journal(terms: list[str], max_daily: int = 180) -> list[SearchDoc]:
-    journal_dir = REPO_ROOT / "journal"
+def collect_journal(terms: list[str], max_daily: int = 180, repo_root: Path = REPO_ROOT) -> list[SearchDoc]:
+    journal_dir = repo_root / "journal"
     if not journal_dir.is_dir():
         return []
     all_md = [p for p in journal_dir.rglob("*.md") if p.name.upper() != "README.MD"]
@@ -314,7 +316,7 @@ def collect_journal(terms: list[str], max_daily: int = 180) -> list[SearchDoc]:
     for j_file in files:
         text = j_file.read_text(encoding="utf-8", errors="replace")
         sections = _split_markdown_h2(text)
-        rel = j_file.relative_to(REPO_ROOT).as_posix()
+        rel = j_file.relative_to(repo_root).as_posix()
         for sec in sections:
             sec = sec.strip()
             if not sec.startswith("## "):
@@ -360,9 +362,9 @@ def collect_journal(terms: list[str], max_daily: int = 180) -> list[SearchDoc]:
     return docs
 
 
-def render_timeline(target: str, window: int = 3, as_json: bool = False) -> int:
+def render_timeline(target: str, window: int = 3, as_json: bool = False, repo_root: Path = REPO_ROOT) -> int:
     """Show chronological journal neighbors around a YYYY-MM-DD date or journal path."""
-    journal_dir = REPO_ROOT / "journal"
+    journal_dir = repo_root / "journal"
     if not journal_dir.is_dir():
         print("No journal directory found.", file=sys.stderr)
         return 1
@@ -374,7 +376,7 @@ def render_timeline(target: str, window: int = 3, as_json: bool = False) -> int:
         key=lambda p: p.stem,
     )
     exact = next(
-        (p for p in daily_files if p.stem == stem or p.relative_to(REPO_ROOT).as_posix() == norm_target),
+        (p for p in daily_files if p.stem == stem or p.relative_to(repo_root).as_posix() == norm_target),
         None,
     )
     if exact is None:
@@ -408,7 +410,7 @@ def render_timeline(target: str, window: int = 3, as_json: bool = False) -> int:
 
     timeline_items: list[dict] = []
     for p in selected:
-        rel = p.relative_to(REPO_ROOT).as_posix()
+        rel = p.relative_to(repo_root).as_posix()
         text = p.read_text(encoding="utf-8", errors="replace")
         sections: list[dict] = []
         for sec in re.split(r"(?m)^(?=##\s+)", text):
@@ -448,6 +450,7 @@ def main() -> int:
     parser.add_argument("--budget", type=int, default=0, help="Optional max output character budget (0 = unlimited)")
     parser.add_argument("--with-related", action="store_true", help="Include 1-hop related knowledge cards for top hits")
     parser.add_argument("--all-journal", action="store_true", help="Scan all daily journal files (default caps daily logs at 180 + all SUMMARY.md)")
+    parser.add_argument("--root", default=str(REPO_ROOT), help="Locus root directory (default: repository root)")
     parser.add_argument("--json", action="store_true", help="Output structured JSON")
     args = parser.parse_args()
 
@@ -455,8 +458,10 @@ def main() -> int:
         print("--limit must be a positive integer.", file=sys.stderr)
         return 1
 
+    root = Path(args.root).resolve()
+
     if args.timeline:
-        return render_timeline(args.timeline, window=max(0, args.window), as_json=args.json)
+        return render_timeline(args.timeline, window=max(0, args.window), as_json=args.json, repo_root=root)
 
     terms = _query_terms(args.query)
     if not terms:
@@ -465,11 +470,11 @@ def main() -> int:
 
     scopes = ALL_SCOPES if args.scope == "all" else tuple(s.strip() for s in args.scope.split(",") if s.strip())
     collectors = {
-        "knowledge": lambda: collect_knowledge(args.domain, args.active_only),
-        "docs": collect_docs,
-        "skills": collect_skills,
-        "inbox": collect_inbox,
-        "journal": lambda: collect_journal(terms, max_daily=0 if args.all_journal else 180),
+        "knowledge": lambda: collect_knowledge(args.domain, args.active_only, repo_root=root),
+        "docs": lambda: collect_docs(repo_root=root),
+        "skills": lambda: collect_skills(repo_root=root),
+        "inbox": lambda: collect_inbox(repo_root=root),
+        "journal": lambda: collect_journal(terms, max_daily=0 if args.all_journal else 180, repo_root=root),
     }
 
     results_by_scope: dict[str, list[tuple[float, SearchDoc]]] = {}
@@ -485,7 +490,7 @@ def main() -> int:
     related_raw: list[dict] = []
     related_lines: list[str] = []
     if args.with_related and "knowledge" in results_by_scope:
-        all_k = collect_knowledge("", args.active_only)
+        all_k = collect_knowledge("", args.active_only, repo_root=root)
         by_id = {str((d.raw or {}).get("id", "")): d for d in all_k if (d.raw or {}).get("id")}
         shown_ids = {str((d.raw or {}).get("id", "")) for _, d in results_by_scope["knowledge"]}
         seen_rel: set[str] = set()
@@ -493,8 +498,10 @@ def main() -> int:
             for rid in (d.raw or {}).get("related", []):
                 if rid in shown_ids or rid in seen_rel or rid not in by_id:
                     continue
-                seen_rel.add(rid)
                 rd = by_id[rid]
+                if rd.status in ("superseded", "deprecated", "archived", "stale"):
+                    continue
+                seen_rel.add(rid)
                 rraw = rd.raw or {}
                 related_raw.append(rraw)
                 related_lines.append(f"- [related] [{rid}] {rraw.get('title')} -> {rraw.get('file')}")

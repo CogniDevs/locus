@@ -47,6 +47,60 @@ def _collect_core_files(root: Path, only: str = "all") -> dict[str, Path]:
     return found
 
 
+def _next_backup_path(loc_path: Path) -> tuple[Path, bool]:
+    """Return a non-colliding backup path, and whether the default .pre-upgrade.bak already existed."""
+    base_bak = loc_path.with_suffix(loc_path.suffix + ".pre-upgrade.bak")
+    if not base_bak.exists():
+        return base_bak, False
+    idx = 1
+    while True:
+        cand = loc_path.with_suffix(loc_path.suffix + f".pre-upgrade.{idx}.bak")
+        if not cand.exists():
+            return cand, True
+        idx += 1
+
+
+def _check_config_warnings(local_root: Path, upstream_root: Path) -> list[str]:
+    """Compare .gitignore and AGENTS.md against upstream without overwriting user-owned files."""
+    warnings: list[str] = []
+
+    up_gi = upstream_root / ".gitignore"
+    loc_gi = local_root / ".gitignore"
+    if up_gi.is_file():
+        if not loc_gi.is_file():
+            warnings.append("WARN: .gitignore is missing locally (present in upstream).")
+        else:
+            loc_rules = {
+                l.strip() for l in loc_gi.read_text(encoding="utf-8", errors="replace").splitlines()
+                if l.strip() and not l.strip().startswith("#")
+            }
+            missing_rules = [
+                l.strip() for l in up_gi.read_text(encoding="utf-8", errors="replace").splitlines()
+                if l.strip() and not l.strip().startswith("#") and l.strip() not in loc_rules
+            ]
+            if missing_rules:
+                warnings.append(f"WARN: .gitignore is missing upstream rule(s): {', '.join(missing_rules)}")
+
+    up_agents = upstream_root / "AGENTS.md"
+    loc_agents = local_root / "AGENTS.md"
+    if up_agents.is_file():
+        if not loc_agents.is_file():
+            warnings.append("WARN: AGENTS.md is missing locally (present in upstream).")
+        else:
+            loc_headings = {
+                l.strip() for l in loc_agents.read_text(encoding="utf-8", errors="replace").splitlines()
+                if l.strip().startswith("## ")
+            }
+            missing_headings = [
+                l.strip() for l in up_agents.read_text(encoding="utf-8", errors="replace").splitlines()
+                if l.strip().startswith("## ") and l.strip() not in loc_headings
+            ]
+            if missing_headings:
+                warnings.append(f"WARN: AGENTS.md is missing upstream section(s): {', '.join(missing_headings)}")
+
+    return warnings
+
+
 def sync_from_source(
     local_root: Path,
     upstream_root: Path,
@@ -57,7 +111,14 @@ def sync_from_source(
 ) -> dict[str, object]:
     """Compare and optionally sync core files from upstream_root into local_root without touching user data."""
     upstream_files = _collect_core_files(upstream_root, only=only)
-    report: dict[str, object] = {"added": [], "updated": [], "unchanged": [], "diffs": {}}
+    report: dict[str, object] = {
+        "added": [],
+        "updated": [],
+        "unchanged": [],
+        "removed_upstream": [],
+        "warnings": [],
+        "diffs": {},
+    }
 
     for rel, up_path in upstream_files.items():
         loc_path = local_root / rel
@@ -77,11 +138,28 @@ def sync_from_source(
                 report["diffs"][rel] = diff_txt
             if apply:
                 if backup:
-                    bak_path = loc_path.with_suffix(loc_path.suffix + ".pre-upgrade.bak")
+                    bak_path, existed = _next_backup_path(loc_path)
                     shutil.copy2(loc_path, bak_path)
+                    if existed:
+                        report["warnings"].append(
+                            f"WARN: existing .pre-upgrade.bak preserved for {rel}; wrote {bak_path.name}"
+                        )
                 shutil.copy2(up_path, loc_path)
         else:
             report["unchanged"].append(rel)
+
+    check_patterns = ("scripts/*.py", "skills/**/*.md")
+    if only == "scripts":
+        check_patterns = ("scripts/*.py",)
+    elif only == "skills":
+        check_patterns = ("skills/**/*.md",)
+    local_tracked: set[str] = set()
+    for pat in check_patterns:
+        for p in sorted(local_root.glob(pat)):
+            if p.is_file():
+                local_tracked.add(p.relative_to(local_root).as_posix())
+    report["removed_upstream"] = sorted(local_tracked - set(upstream_files))
+    report["warnings"].extend(_check_config_warnings(local_root, upstream_root))
 
     return report
 
@@ -126,6 +204,10 @@ def main() -> int:
     print(f"  Added ({len(report['added'])}): {', '.join(report['added']) or 'none'}")
     print(f"  Updated ({len(report['updated'])}): {', '.join(report['updated']) or 'none'}")
     print(f"  Unchanged: {len(report['unchanged'])} file(s)")
+    if report["removed_upstream"]:
+        print(f"  Removed in upstream (kept locally) ({len(report['removed_upstream'])}): {', '.join(report['removed_upstream'])}")
+    for warning in report["warnings"]:
+        print(f"  {warning}")
     if args.diff and report["diffs"]:
         for rel, diff_txt in report["diffs"].items():
             print(f"\n--- DIFF {rel} ---\n{diff_txt.rstrip()}")

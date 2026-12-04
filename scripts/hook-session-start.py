@@ -1,27 +1,42 @@
 #!/usr/bin/env python3
-"""Antigravity SessionStart hook: inject a compact Locus table of contents once per session."""
+"""Cross-agent SessionStart hook (Antigravity, Claude Code, OpenAI Codex): inject a compact Locus TOC."""
 
 from __future__ import annotations
 
+import argparse
+import sys
 from pathlib import Path
 from typing import Any
+
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from hook_common import (
     LEVEL_RANK,
     LOCUS_ROOT,
+    detect_hook_client,
     infer_context,
     load_index,
     read_stdin_json,
     write_stdout_json,
 )
 
+INACTIVE_STATUSES = frozenset({"superseded", "stale", "archived", "deprecated"})
+
+
+def _is_active_card(card: dict[str, Any]) -> bool:
+    status = str(card.get("status") or "active").strip().lower()
+    return status not in INACTIVE_STATUSES
+
 
 def _select_cards(cards: list[dict[str, Any]], domains: list[str], limit: int = 6) -> list[dict[str, Any]]:
+    active_cards = [c for c in cards if _is_active_card(c)]
     if domains:
         domain_set = set(domains)
-        matched = [c for c in cards if c.get("domain") in domain_set]
+        matched = [c for c in active_cards if c.get("domain") in domain_set]
     else:
-        matched = [c for c in cards if c.get("level") == "MUST"]
+        matched = [c for c in active_cards if c.get("level") == "MUST"]
 
     domain_order = {d: i for i, d in enumerate(domains)}
     matched.sort(
@@ -34,8 +49,12 @@ def _select_cards(cards: list[dict[str, Any]], domains: list[str], limit: int = 
     return matched[:limit]
 
 
-def build_session_start_payload(payload: dict[str, Any], root: Path = LOCUS_ROOT) -> dict[str, Any]:
-    """Build SessionStart hook response with a ~60-100 token table of contents."""
+def build_session_start_payload(
+    payload: dict[str, Any],
+    root: Path = LOCUS_ROOT,
+    client: str = "auto",
+) -> dict[str, Any]:
+    """Build SessionStart hook response for Antigravity, Claude Code, or OpenAI Codex."""
     cards = load_index(root)
     hubs_dir = root / "hubs"
     if not cards and not hubs_dir.is_dir():
@@ -61,12 +80,30 @@ def build_session_start_payload(payload: dict[str, Any], root: Path = LOCUS_ROOT
         lines.append(f"- [{lvl}] {title} -> {rel_file}")
 
     lines.append(f'- Search more: python "{root.as_posix()}/scripts/search-kb.py" "<keywords>" --compact')
-    return {"injectSteps": [{"systemMessage": {"systemMessage": "\n".join(lines)}}]}
+    toc_text = "\n".join(lines)
+
+    target_client = detect_hook_client(payload, client)
+    if target_client in ("claude", "codex"):
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "SessionStart",
+                "additionalContext": toc_text,
+            }
+        }
+    return {"injectSteps": [{"systemMessage": {"systemMessage": toc_text}}]}
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Locus SessionStart hook for Antigravity, Claude Code, and OpenAI Codex.")
+    parser.add_argument(
+        "--client",
+        choices=("auto", "antigravity", "claude", "codex"),
+        default="auto",
+        help="Target hook output format (default: auto-detect from stdin payload)",
+    )
+    args = parser.parse_args()
     payload = read_stdin_json()
-    write_stdout_json(build_session_start_payload(payload, root=LOCUS_ROOT))
+    write_stdout_json(build_session_start_payload(payload, root=LOCUS_ROOT, client=args.client))
 
 
 if __name__ == "__main__":

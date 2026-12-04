@@ -20,7 +20,13 @@ import sys
 import time
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from hook_common import SECRET_PATTERNS
+
+REPO_ROOT = _SCRIPTS_DIR.parent
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
@@ -34,15 +40,6 @@ AGENTS_MAX_NONEMPTY_LINES = 200
 SKILL_MAX_NONEMPTY_LINES = 250
 CARD_MAX_NONEMPTY_LINES = 220
 INBOX_STALE_DAYS = 14
-SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("OpenAI/Anthropic key", re.compile(r"\bsk-(?:(?:ant|proj|live|svcacct)-)?(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{20,}\b")),
-    ("Google/Gemini API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
-    ("GitHub token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
-    ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
-    ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("Inline access token", re.compile(r"x-access-token:[A-Za-z0-9_-]{12,}")),
-    ("Private key block", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----")),
-)
 SHIM_SPECS: tuple[tuple[str, bool], ...] = (
     ("CLAUDE.md", True),
     ("GEMINI.md", True),
@@ -388,15 +385,17 @@ def lint_wiki_health(repo_root: Path) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Audit Locus knowledge base integrity and wiki lint health.")
+    parser.add_argument("--root", type=Path, default=REPO_ROOT, help="Path to Locus root directory (default: repo root)")
     parser.add_argument("--lint", action="store_true", help="Print wiki hygiene warnings (AGENTS size, docs parity, stale inbox)")
     parser.add_argument("--strict", action="store_true", help="Treat lint warnings as failures (exit code 1)")
     args = parser.parse_args()
+    repo_root = args.root.resolve()
 
-    index_count, index_errors, index_warnings = audit_index(REPO_ROOT)
-    shim_count, shim_errors = audit_instruction_shims(REPO_ROOT)
-    md_files, link_count, link_errors = audit_markdown_links(REPO_ROOT)
-    secret_errors = audit_secrets(REPO_ROOT)
-    lint_warnings = index_warnings + lint_wiki_health(REPO_ROOT)
+    index_count, index_errors, index_warnings = audit_index(repo_root)
+    shim_count, shim_errors = audit_instruction_shims(repo_root)
+    md_files, link_count, link_errors = audit_markdown_links(repo_root)
+    secret_errors = audit_secrets(repo_root)
+    lint_warnings = index_warnings + lint_wiki_health(repo_root)
 
     all_errors = index_errors + shim_errors + link_errors + secret_errors
 

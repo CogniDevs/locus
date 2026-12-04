@@ -12,17 +12,17 @@ from typing import Any
 LOCUS_ROOT = Path(__file__).resolve().parent.parent
 LEVEL_RANK = {"MUST": 0, "SHOULD": 1, "MAY": 2}
 
-SECRET_PATTERN = re.compile(
-    r"(AIza[0-9A-Za-z\-_]{35}|"
-    r"AKIA[0-9A-Z]{16}|"
-    r"gh[pousr]_[A-Za-z0-9]{20,}|"
-    r"github_pat_[A-Za-z0-9_]{20,}|"
-    r"sk-[A-Za-z0-9]{20,}|"
-    r"xox[baprs]-[A-Za-z0-9\-]{10,}|"
-    r"x-access-token:[^\s@]+|"
-    r"Bearer\s+[A-Za-z0-9\-._~+/]+=*|"
-    r"-----BEGIN\s+[A-Z ]*PRIVATE KEY-----[\s\S]*?-----END\s+[A-Z ]*PRIVATE KEY-----)",
-    re.IGNORECASE,
+SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("OpenAI/Anthropic key", re.compile(r"\bsk-(?:(?:ant|proj|live|svcacct)-)?(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{20,}\b")),
+    ("Google/Gemini API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("GitHub token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
+    ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
+    ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("Inline access token", re.compile(r"x-access-token:[A-Za-z0-9_-]{12,}")),
+    ("Private key block", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----(?:[\s\S]*?-----END (?:[A-Z0-9]+ )?PRIVATE KEY-----)?")),
+)
+_REDACT_EXTRA_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bBearer\s+[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE),
 )
 
 
@@ -122,6 +122,27 @@ def infer_context(
     return matched_hub, matched_domains, label
 
 
+def detect_hook_client(payload: dict[str, Any], explicit: str = "auto") -> str:
+    """Detect which AI agent harness invoked the hook ('antigravity', 'claude', or 'codex')."""
+    if explicit in ("antigravity", "claude", "codex"):
+        return explicit
+    if any(
+        k in payload
+        for k in ("workspacePaths", "conversationId", "transcriptPath", "terminationReason", "artifactDirectoryPath")
+    ):
+        return "antigravity"
+    if "model" in payload and ("session_id" in payload or "hook_event_name" in payload):
+        return "codex"
+    if any(k in payload for k in ("hook_event_name", "session_id", "transcript_path", "stop_hook_active")):
+        return "claude"
+    return "antigravity"
+
+
 def redact_secrets(text: str) -> str:
     """Redact common token/secret patterns before writing to inbox."""
-    return SECRET_PATTERN.sub("[REDACTED]", text)
+    result = text
+    for _, pat in SECRET_PATTERNS:
+        result = pat.sub("[REDACTED]", result)
+    for pat in _REDACT_EXTRA_PATTERNS:
+        result = pat.sub("[REDACTED]", result)
+    return result

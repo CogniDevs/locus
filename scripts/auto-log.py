@@ -75,8 +75,8 @@ def _insert_into_section(
         ("- **Verified**:", verified or []),
     ]
     lines = sec_text.splitlines()
-    existing_lines = {l.strip() for l in lines}
     if not is_structured:
+        existing_lines = {l.strip() for l in lines}
         for b in bullets:
             item = f"- {b.strip()}"
             if b.strip() and item not in existing_lines:
@@ -85,29 +85,59 @@ def _insert_into_section(
         return "\n".join(lines)
 
     for header, items in block_specs:
-        clean_items: list[str] = []
-        for x in items:
-            item = f"  - {x.strip()}"
-            if x.strip() and item.strip() not in existing_lines:
-                clean_items.append(item)
-                existing_lines.add(item.strip())
-        if not clean_items:
+        raw_items = [x.strip() for x in items if x.strip()]
+        if not raw_items:
             continue
         if header in lines:
             h_idx = lines.index(header)
-            insert_at = h_idx + 1
-            while insert_at < len(lines) and (lines[insert_at].startswith("  ") or not lines[insert_at].strip()):
-                if lines[insert_at].startswith("- **"):
+            block_end = h_idx + 1
+            while block_end < len(lines) and (lines[block_end].startswith("  ") or not lines[block_end].strip()):
+                if lines[block_end].startswith("- **"):
                     break
-                insert_at += 1
+                block_end += 1
+            block_existing = {l.strip() for l in lines[h_idx + 1 : block_end] if l.strip()}
+            clean_items: list[str] = []
+            for x in raw_items:
+                item = f"  - {x}"
+                if item.strip() not in block_existing:
+                    clean_items.append(item)
+                    block_existing.add(item.strip())
+            if not clean_items:
+                continue
             # Insert right after the last indented bullet of this block (before any trailing blank lines).
+            insert_at = block_end
             while insert_at > h_idx + 1 and not lines[insert_at - 1].strip():
                 insert_at -= 1
             lines[insert_at:insert_at] = clean_items
         else:
+            seen_new: set[str] = set()
+            clean_items = []
+            for x in raw_items:
+                item = f"  - {x}"
+                if item.strip() not in seen_new:
+                    clean_items.append(item)
+                    seen_new.add(item.strip())
             lines.append(header)
             lines.extend(clean_items)
     return "\n".join(lines)
+
+
+def _find_h2_section_lines(lines: list[str], heading_line: str) -> tuple[int, int | None] | None:
+    """Find (start_line_idx, next_h2_line_idx) for heading_line, ignoring headings inside ``` fences."""
+    in_fence = False
+    target_idx: int | None = None
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if target_idx is None:
+            if line.rstrip("\r\n").rstrip() == heading_line:
+                target_idx = i
+        elif line.startswith("## "):
+            return target_idx, i
+    return (target_idx, None) if target_idx is not None else None
 
 
 def append_journal_entry(
@@ -128,20 +158,22 @@ def append_journal_entry(
     existing = journal_file.read_text(encoding="utf-8", errors="replace") if journal_file.is_file() else f"# {day}\n"
     heading_line = f"## {topic.strip()}"
 
-    m = re.search(rf"(?m)^{re.escape(heading_line)}\s*$", existing)
-    if m:
-        idx = m.start()
-        next_h = existing.find("\n## ", idx + len(heading_line))
-        sec_text = existing[idx:next_h] if next_h != -1 else existing[idx:]
+    raw_lines = existing.splitlines(keepends=True)
+    span = _find_h2_section_lines(raw_lines, heading_line)
+    if span is not None:
+        start_idx, next_idx = span
+        prefix = "".join(raw_lines[:start_idx])
+        sec_text = "".join(raw_lines[start_idx:next_idx]) if next_idx is not None else "".join(raw_lines[start_idx:])
+        suffix = "".join(raw_lines[next_idx:]) if next_idx is not None else ""
         updated_sec = _insert_into_section(
             sec_text.rstrip(), bullets, decisions=decisions, gotchas=gotchas, verified=verified
         )
         if updated_sec == sec_text.rstrip():
             return journal_file
-        if next_h != -1:
-            updated = existing[:idx] + updated_sec + "\n\n" + existing[next_h:].lstrip("\n")
+        if suffix:
+            updated = prefix + updated_sec + "\n\n" + suffix.lstrip("\n")
         else:
-            updated = existing[:idx] + updated_sec + "\n"
+            updated = prefix + updated_sec + "\n"
         journal_file.write_text(updated, encoding="utf-8")
         return journal_file
 
@@ -154,6 +186,49 @@ def append_journal_entry(
     updated = existing.rstrip() + "\n" + "\n".join(sec_lines) + "\n"
     journal_file.write_text(updated, encoding="utf-8")
     return journal_file
+
+
+def update_active_focus(repo_root: Path, focus: str, day: str) -> Path:
+    """Update Updated and Current Milestone in memory/active-focus.md without overwriting other sections."""
+    focus_path = repo_root / "memory" / "active-focus.md"
+    focus_path.parent.mkdir(parents=True, exist_ok=True)
+    clean_focus = focus.strip()
+    updated_line = f"- **Updated**: {day}"
+    milestone_line = f"- **Current Milestone**: {clean_focus}"
+
+    if not focus_path.is_file():
+        focus_path.write_text(f"# Active Focus\n\n{updated_line}\n{milestone_line}\n", encoding="utf-8")
+        return focus_path
+
+    lines = focus_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    found_updated = False
+    found_milestone = False
+    for i, line in enumerate(lines):
+        if re.match(r"^\s*-\s+\*\*Updated\*\*:", line):
+            lines[i] = updated_line
+            found_updated = True
+        elif re.match(r"^\s*-\s+\*\*Current Milestone\*\*:", line):
+            lines[i] = milestone_line
+            found_milestone = True
+
+    missing: list[str] = []
+    if not found_updated:
+        missing.append(updated_line)
+    if not found_milestone:
+        missing.append(milestone_line)
+
+    if missing:
+        h_idx = next((i for i, l in enumerate(lines) if re.match(r"^#\s+Active Focus\s*$", l)), None)
+        if h_idx is not None:
+            insert_at = h_idx + 1
+            if insert_at < len(lines) and not lines[insert_at].strip():
+                insert_at += 1
+        else:
+            insert_at = 0
+        lines[insert_at:insert_at] = missing
+
+    focus_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return focus_path
 
 
 def main() -> int:
@@ -199,12 +274,7 @@ def main() -> int:
     print(f"Logged to {target.relative_to(REPO_ROOT).as_posix()}")
 
     if args.focus.strip():
-        focus_path = REPO_ROOT / "memory" / "active-focus.md"
-        focus_path.parent.mkdir(parents=True, exist_ok=True)
-        focus_path.write_text(
-            f"# Active Focus\n\n- **Updated**: {day}\n- **Current Milestone**: {args.focus.strip()}\n",
-            encoding="utf-8",
-        )
+        update_active_focus(REPO_ROOT, args.focus, day)
         print("Updated memory/active-focus.md")
     return 0
 

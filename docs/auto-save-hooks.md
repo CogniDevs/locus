@@ -2,19 +2,30 @@
 
 To log milestones automatically into git-tracked Markdown (`journal/YYYY-MM/YYYY-MM-DD.md`) without external databases, pair `scripts/auto-log.py` with lifecycle hooks in your AI client.
 
-## Claude Code (`.claude/settings.json` or `~/.claude/settings.json`)
-Add a `Stop` or `SessionEnd` hook that runs `audit-kb.py` (or `auto-log.py --from-git .`):
+## Claude Code (`~/.claude/settings.json`)
+Register `hook-session-start.py` and `hook-session-stop.py` globally in `~/.claude/settings.json` (or per-project in `.claude/settings.json`) so external repositories stay unaware of `Locus` (**One-Way Visibility**):
 
 ```json
 {
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"/path/to/Locus/scripts/hook-session-start.py\" --client claude"
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "matcher": "",
         "hooks": [
           {
             "type": "command",
-            "command": "python scripts/audit-kb.py"
+            "command": "python \"/path/to/Locus/scripts/hook-session-stop.py\" --client claude",
+            "timeout": 10
           }
         ]
       }
@@ -23,7 +34,29 @@ Add a `Stop` or `SessionEnd` hook that runs `audit-kb.py` (or `auto-log.py --fro
 }
 ```
 
-For external project repos, keep personal hooks in `~/.claude/settings.json` pointing to your `Locus` path so project repositories stay unaware of `Locus` (**One-Way Visibility**).
+## OpenAI Codex (`~/.codex/hooks.json`)
+Register the same hooks in `~/.codex/hooks.json` (then approve them once via `/hooks` inside Codex CLI):
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python \"/path/to/Locus/scripts/hook-session-start.py\" --client codex",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python \"/path/to/Locus/scripts/hook-session-stop.py\" --client codex",
+        "timeout": 10
+      }
+    ]
+  }
+}
+```
 
 ## Git-Tracked Auto-Logging (`scripts/auto-log.py`)
 Agents or shell hooks can append deduplicated daily entries directly into Markdown:
