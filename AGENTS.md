@@ -7,7 +7,7 @@ External projects are opened directly in their own repositories and reference `L
 ---
 
 ## Context & Instruction Budget (STRICT)
-1. **Lazy Loading**: Do NOT scan directories or hubs upfront. Load only the specific file required for the active task.
+1. **Lazy Loading & Context Hygiene**: Do NOT scan directories or hubs upfront, and avoid open-ended repo exploration when target files are known. Load only the specific file required for the active task, and run `distill-session` / `auto-log.py` before a manual `/compact` or session reset.
 2. **Project Separation & One-Way Visibility**:
    - External projects MUST remain completely unaware of `Locus` and local filesystem paths. Never add references to `Locus` or personal paths inside external project repositories (`AGENTS.md`, `README.md`, skills).
    - `Locus` tracks projects via `hubs/`, `knowledge/`, and `journal/` — never the reverse.
@@ -27,7 +27,7 @@ External projects are opened directly in their own repositories and reference `L
 - `hubs/`: Project/domain rooms ([`hubs/_template.md`](./hubs/_template.md)).
 - `memory/`: Personal profile, preferences, and active focus.
 - `journal/`: Chronological corridor (`YYYY-MM/YYYY-MM-DD.md` + `SUMMARY.md`).
-- `skills/`: Reusable playbooks (`SKILL.md`): meta (`onboard`, `distill-session`), engineering (`preflight`, `code-review`, `diagnosing-bugs`, `git-discipline`, `release-notes`, `research`), writing (`humanizer`).
+- `skills/`: Reusable playbooks (`SKILL.md`): meta (`onboard`, `distill-session`), engineering (`preflight`, `code-review`, `diagnosing-bugs`, `git-discipline`, `release-notes`, `research`), writing (`humanizer`, `readme-craft`).
 - `archive/`: Cold storage for retired items ([`archive/README.md`](./archive/README.md)); never indexed.
 
 ---

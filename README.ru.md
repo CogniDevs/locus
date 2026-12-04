@@ -1,8 +1,20 @@
 [English](README.md) | **Русский**
 
-# Locus
-
-Git-first Дворец Памяти (стартер-пак) для AI-агентов: Antigravity, Claude Code, OpenAI Codex, Cursor и Windsurf.
+<div align="center">
+  <h1 style="border-bottom: none">Locus</h1>
+  <p>Git-first Дворец Памяти (стартер-пак) для AI-агентов: Antigravity, Claude Code, OpenAI Codex, Cursor и Windsurf.</p>
+  <p>
+    <a href="https://github.com/CogniDevs/locus/generate"><img src="https://img.shields.io/badge/Use_This_Template-Private_Repo-2ea44f?style=for-the-badge&logo=github" alt="Use this template" /></a>
+    <a href="#быстрый-старт"><img src="https://img.shields.io/badge/Быстрый_старт-2_мин-0969da?style=for-the-badge" alt="Быстрый старт" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/github/license/CogniDevs/locus?style=for-the-badge" alt="MIT License" /></a>
+  </p>
+  <p>
+    <a href="#структура-дворец-памяти">Структура</a> •
+    <a href="#быстрый-старт">Быстрый старт</a> •
+    <a href="#встроенные-скрипты">Скрипты</a> •
+    <a href="#совместимость-с-агентами">Агенты</a>
+  </p>
+</div>
 
 Клонируйте репозиторий, пройдите 2-минутное интервью с ассистентом, и агент получит постоянную память, детерминированный BM25-поиск, фиксацию уроков после поправок и проверку утечек секретов. Обычный Markdown, JSON и стандартная библиотека Python — без баз данных и фоновых служб.
 
@@ -19,7 +31,7 @@ Locus делит базу знаний на изолированные слои 
 - **Якоря (`knowledge/`)**: атомарные карточки (`cards/`, `gotchas/`, `patterns/`), связанные через `related`, `superseded_by` и триггеры `recall_when`, с индексом 1:1 в `knowledge/index.json`.
 - **Коридор времени (`journal/`)**: подневные выжимки (`YYYY-MM/YYYY-MM-DD.md`) и месячные сводки (`SUMMARY.md`), доступные через `--timeline`.
 - **Память (`memory/`)**: профиль, предпочтения и текущий фокус, заполняются через `/onboard` и обновляются при поправках (`Lesson Pass`).
-- **Скиллы (`skills/`)**: готовые сценарии (`onboard`, `distill-session`, `preflight`, `code-review`, `diagnosing-bugs`, `git-discipline`, `release-notes`, `research`, `humanizer`), подгружаются только при вызове.
+- **Скиллы (`skills/`)**: готовые сценарии (`onboard`, `distill-session`, `preflight`, `code-review`, `diagnosing-bugs`, `git-discipline`, `release-notes`, `research`, `humanizer`, `readme-craft`), подгружаются только при вызове.
 - **Маршрут входа (`AGENTS.md` + шимы)**: держит стартовый контекст компактным (`<= 200` строк) и направляет поиск через `scripts/search-kb.py`.
 
 ---

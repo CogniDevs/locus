@@ -23,7 +23,7 @@ Check upfront before coding:
 - **Errors & Security**: authz/authn boundaries, untrusted input validation, safe error messages (no leaked secrets/PII).
 
 ## 4. Test-Case Matrix & Acceptance Gate (Pre-Implementation)
-Draft a minimal test matrix before writing code:
+Draft a minimal test matrix before writing code, and **write failing tests before implementation** (Red-First) so tests are not fit to existing implementation:
 - **Happy path**: primary expected flow(s).
 - **Boundary cases**: limits, empty/single-item, format edge cases.
 - **Negative / Failure cases**: invalid input, unauthorized access, dependency timeout/error.

@@ -1,8 +1,20 @@
 **English** | [Русский](README.ru.md)
 
-# Locus
-
-A Git-first Memory Palace starter pack for AI coding agents (Antigravity, Claude Code, OpenAI Codex, Cursor, Windsurf).
+<div align="center">
+  <h1 style="border-bottom: none">Locus</h1>
+  <p>A Git-first Memory Palace starter pack for AI coding agents (Antigravity, Claude Code, OpenAI Codex, Cursor, Windsurf).</p>
+  <p>
+    <a href="https://github.com/CogniDevs/locus/generate"><img src="https://img.shields.io/badge/Use_This_Template-Private_Repo-2ea44f?style=for-the-badge&logo=github" alt="Use this template" /></a>
+    <a href="#quick-start"><img src="https://img.shields.io/badge/Quick_Start-2_min-0969da?style=for-the-badge" alt="Quick Start" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/github/license/CogniDevs/locus?style=for-the-badge" alt="MIT License" /></a>
+  </p>
+  <p>
+    <a href="#structure-memory-palace">Structure</a> •
+    <a href="#quick-start">Quick Start</a> •
+    <a href="#built-in-tooling">Tooling</a> •
+    <a href="#agent-compatibility">Agents</a>
+  </p>
+</div>
 
 Clone this repository once, run a 2-minute onboarding interview with your assistant, and give it persistent memory, deterministic BM25 search, self-correction rules, and secret-leak checks. Plain Markdown, JSON, and Python stdlib — no external databases or background services.
 
@@ -19,7 +31,7 @@ Locus separates knowledge into isolated layers (*Method of Loci*) instead of loa
 - **Anchors (`knowledge/`)**: Atomic cards (`cards/`, `gotchas/`, `patterns/`) linked via `related`, `superseded_by`, and `recall_when` triggers, indexed 1:1 in `knowledge/index.json`.
 - **Timeline (`journal/`)**: Daily summaries (`YYYY-MM/YYYY-MM-DD.md`) and monthly rollups (`SUMMARY.md`), queried with `--timeline`.
 - **Memory (`memory/`)**: Your profile, working preferences, and active focus, populated via `/onboard` and updated on corrections (`Lesson Pass`).
-- **Playbooks (`skills/`)**: Reusable workflows (`onboard`, `distill-session`, `preflight`, `code-review`, `diagnosing-bugs`, `git-discipline`, `release-notes`, `research`, `humanizer`) loaded on demand.
+- **Playbooks (`skills/`)**: Reusable workflows (`onboard`, `distill-session`, `preflight`, `code-review`, `diagnosing-bugs`, `git-discipline`, `release-notes`, `research`, `humanizer`, `readme-craft`) loaded on demand.
 - **Entry Route (`AGENTS.md` + shims)**: Keeps boot context compact (`<= 200` lines) and routes lookups through `scripts/search-kb.py`.
 
 ---

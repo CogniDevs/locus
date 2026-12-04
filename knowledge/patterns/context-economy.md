@@ -8,5 +8,5 @@
    - Step 1: `python scripts/search-kb.py "<keywords>" --compact` (~minimal tokens).
    - Step 2: `python scripts/search-kb.py --timeline YYYY-MM-DD` for chronological context.
    - Step 3: `read_file` only on the specific target file(s) needed.
-3. **Model Tiering**: Route fast lookup, summarization, or simple edits to lightweight models; reserve high-reasoning models for architecture, debugging, and code review.
-4. **Distill-and-Reset**: When a conversation grows long, run `/distill-session` and start fresh instead of dragging stale context forward.
+3. **Model Tiering**: Route fast lookup, summarization, or simple edits to lightweight models (e.g., implementation after a stronger model's plan); reserve high-reasoning models for architecture, debugging, and code review.
+4. **Distill-and-Reset (Avoid the Dumb Zone)**: Reasoning quality degrades once context crosses ~100k–200k tokens, and mid-task auto-compaction loses nuance. Run `/distill-session` and start a fresh session (or compact manually with explicit keep-instructions) instead of dragging stale context forward.
