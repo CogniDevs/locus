@@ -2,7 +2,7 @@
 
 <div align="center">
   <h1 style="border-bottom: none">Locus</h1>
-  <p>A Git-first Memory Palace starter pack for AI coding agents (Antigravity, Claude Code, OpenAI Codex, Cursor, Windsurf).</p>
+  <p>A Git-first Memory Palace starter pack for AI coding agents (Antigravity, Claude Code, OpenAI Codex, Cursor, Gemini CLI, Windsurf).</p>
   <p>
     <a href="https://github.com/CogniDevs/locus/generate"><img src="https://img.shields.io/badge/Use_This_Template-Private_Repo-2ea44f?style=for-the-badge&logo=github" alt="Use this template" /></a>
     <a href="#quick-start"><img src="https://img.shields.io/badge/Quick_Start-2_min-0969da?style=for-the-badge" alt="Quick Start" /></a>
@@ -31,7 +31,7 @@ Locus separates knowledge into isolated layers (*Method of Loci*) instead of loa
 - **Anchors (`knowledge/`)**: Atomic cards (`cards/`, `gotchas/`, `patterns/`) linked via `related`, `superseded_by`, and `recall_when` triggers, indexed 1:1 in `knowledge/index.json`.
 - **Timeline (`journal/`)**: Daily summaries (`YYYY-MM/YYYY-MM-DD.md`) and monthly rollups (`SUMMARY.md`), queried with `--timeline`.
 - **Memory (`memory/`)**: Your profile, working preferences, and active focus, populated via `/onboard` and updated on corrections (`Lesson Pass`).
-- **Playbooks (`skills/`)**: Reusable workflows (`onboard`, `distill-session`, `preflight`, `code-review`, `diagnosing-bugs`, `git-discipline`, `release-notes`, `research`, `humanizer`, `readme-craft`) loaded on demand.
+- **Playbooks (`skills/`)**: Reusable workflows (`onboard`, `distill-session`, `skill-craft`, `preflight`, `code-review`, `diagnosing-bugs`, `git-discipline`, `release-notes`, `research`, `humanizer`, `readme-craft`) loaded on demand (see [docs/on-demand-skills.md](./docs/on-demand-skills.md) for per-harness scoping).
 - **Entry Route (`AGENTS.md` + shims)**: Keeps boot context compact (`<= 200` lines) and routes lookups through `scripts/search-kb.py`.
 
 ---
@@ -51,7 +51,7 @@ Locus separates knowledge into isolated layers (*Method of Loci*) instead of loa
    ```
 
 3. **Run onboarding (about 2 minutes)**:
-   Open the repository in your AI agent (Antigravity, Claude Code, Codex, Cursor) and run:
+   Open the repository in your AI agent (Antigravity, Claude Code, Codex, Cursor, Gemini CLI) and run:
    > `Onboard me and set up my Locus`
 
    The agent follows `skills/meta/onboard/SKILL.md`, asks 5–6 short questions (language, stack, commit style, active projects), and populates `memory/user-profile.md`, `memory/user-preferences.md`, and your first room in `hubs/`.
@@ -106,6 +106,7 @@ python scripts/upgrade-locus.py --apply   # update core files (creates .pre-upgr
 | **Claude Code** | `CLAUDE.md` -> `AGENTS.md` | Native `@AGENTS.md`, `/compact` |
 | **Cursor** | `.cursorrules` -> `AGENTS.md` | Pointer-only rule shim |
 | **OpenAI Codex / CLI** | `AGENTS.md` | Native `AGENTS.md` support |
+| **Gemini CLI** | `GEMINI.md` / `AGENTS.md` | `.agents/skills/`, `.gemini/settings.json` |
 
 ---
 

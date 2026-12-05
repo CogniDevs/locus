@@ -234,6 +234,44 @@ def collect_docs(repo_root: Path = REPO_ROOT) -> list[SearchDoc]:
     return docs
 
 
+def _extract_frontmatter_description(head: str) -> str:
+    """Extract single-line or multiline YAML frontmatter description as a collapsed single-line string."""
+    lines = head.splitlines()
+    if lines and lines[0].strip() == "---":
+        end_idx = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), len(lines))
+        fm_lines = lines[1:end_idx]
+    else:
+        fm_lines = lines
+
+    for idx, line in enumerate(fm_lines):
+        m = re.match(r"^description:\s*(.*)$", line)
+        if not m:
+            continue
+        rest = m.group(1).strip()
+        is_block = rest in (">", ">-", ">+", "|", "|-", "|+") or rest == ""
+        parts: list[str] = [] if is_block else [rest]
+        j = idx + 1
+        while j < len(fm_lines):
+            nxt = fm_lines[j]
+            if nxt.startswith((" ", "\t")):
+                stripped = nxt.strip()
+                if stripped:
+                    parts.append(stripped)
+                j += 1
+            elif not nxt.strip():
+                k = j + 1
+                while k < len(fm_lines) and not fm_lines[k].strip():
+                    k += 1
+                if k < len(fm_lines) and fm_lines[k].startswith((" ", "\t")):
+                    j += 1
+                else:
+                    break
+            else:
+                break
+        return " ".join(parts).strip().strip("'\"")
+    return ""
+
+
 def collect_skills(repo_root: Path = REPO_ROOT) -> list[SearchDoc]:
     skills_dir = repo_root / "skills"
     if not skills_dir.is_dir():
@@ -243,9 +281,8 @@ def collect_skills(repo_root: Path = REPO_ROOT) -> list[SearchDoc]:
         head = _read_head(skill_file, max_lines=250)
         rel = skill_file.relative_to(repo_root).as_posix()
         name_match = re.search(r"^name:\s*(.+)$", head, re.MULTILINE)
-        desc_match = re.search(r"^description:\s*(.+)$", head, re.MULTILINE)
         name = (name_match.group(1).strip().strip("'\"") if name_match else skill_file.parent.name)
-        desc = (desc_match.group(1).strip().strip("'\"") if desc_match else "")[:120]
+        desc = _extract_frontmatter_description(head)[:120]
         rendered = f"- `{name}` -> {rel}" + (f" ({desc})" if desc else "")
         docs.append(
             SearchDoc(

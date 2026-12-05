@@ -717,6 +717,116 @@ class LocusScriptsTest(unittest.TestCase):
             self.assertIn("Refactor router", xtxt)
             self.assertIn("/work/alpha/router.py", xtxt)
 
+    def test_search_kb_multiline_skill_description(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        search_kb = importlib.import_module("search-kb")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            skills_dir = tmp_root / "skills"
+            for slug, content in (
+                (
+                    "folded",
+                    "---\nname: folded-skill\ndescription: >-\n  First folded line\n  second folded line\n---\n# Body\n",
+                ),
+                (
+                    "literal",
+                    "---\nname: literal-skill\ndescription: |\n  First literal line\n  second literal line\n---\n# Body\n",
+                ),
+                (
+                    "continued",
+                    "---\nname: continued-skill\ndescription: Inline start\n  indented continuation\n---\n# Body\n",
+                ),
+                (
+                    "single",
+                    "---\nname: single-skill\ndescription: Single line summary\n---\n# Body\n",
+                ),
+            ):
+                d = skills_dir / slug
+                d.mkdir(parents=True)
+                (d / "SKILL.md").write_text(content, encoding="utf-8")
+
+            docs = {d.raw["name"]: d for d in search_kb.collect_skills(tmp_root)}
+            self.assertEqual(docs["folded-skill"].raw["description"], "First folded line second folded line")
+            self.assertEqual(docs["literal-skill"].raw["description"], "First literal line second literal line")
+            self.assertEqual(docs["continued-skill"].raw["description"], "Inline start indented continuation")
+            self.assertEqual(docs["single-skill"].raw["description"], "Single line summary")
+
+    def test_audit_kb_skill_frontmatter_and_skill_script_secrets(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        audit_kb = importlib.import_module("audit-kb")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            ok_dir = tmp_root / "skills" / "ok"
+            ok_dir.mkdir(parents=True)
+            (ok_dir / "SKILL.md").write_text(
+                "---\nname: ok-skill\ndescription: Short valid single-line description.\n---\n# Ok\n",
+                encoding="utf-8",
+            )
+
+            long_dir = tmp_root / "skills" / "bloated"
+            long_dir.mkdir(parents=True)
+            (long_dir / "SKILL.md").write_text(
+                f"---\nname: bloated-skill\ndescription: {'x' * 251}\n---\n# Bloated\n",
+                encoding="utf-8",
+            )
+
+            multi_dir = tmp_root / "skills" / "multi"
+            multi_dir.mkdir(parents=True)
+            (multi_dir / "SKILL.md").write_text(
+                "---\ndescription: >-\n  Multiline description\n---\n# Multi\n",
+                encoding="utf-8",
+            )
+            (multi_dir / "helper.py").write_text(
+                'TOKEN = "ghp_RealLookingSecretToken1234567890"\n',
+                encoding="utf-8",
+            )
+            (multi_dir / "run.sh").write_text(
+                'export API_KEY="sk-ant-RealLookingSecretKey12345678901234567890"\n',
+                encoding="utf-8",
+            )
+
+            warnings = audit_kb.lint_wiki_health(tmp_root)
+            self.assertFalse(any("skills/ok/SKILL.md" in w for w in warnings), warnings)
+            self.assertTrue(any("skills/bloated/SKILL.md" in w and "251 chars > 250" in w for w in warnings), warnings)
+            self.assertTrue(any("skills/multi/SKILL.md" in w and "missing or empty 'name'" in w for w in warnings), warnings)
+            self.assertTrue(any("skills/multi/SKILL.md" in w and "must be single-line" in w for w in warnings), warnings)
+
+            secret_errs = audit_kb.audit_secrets(tmp_root)
+            self.assertTrue(any("skills/multi/helper.py" in e for e in secret_errs), secret_errs)
+            self.assertTrue(any("skills/multi/run.sh" in e for e in secret_errs), secret_errs)
+
+    def test_upgrade_locus_warns_when_core_doc_missing_from_index(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import importlib
+        upgrade = importlib.import_module("upgrade-locus")
+
+        self.assertIn("docs/on-demand-skills.md", upgrade.CORE_PATTERNS)
+
+        with tempfile.TemporaryDirectory() as tmp_loc, tempfile.TemporaryDirectory() as tmp_up:
+            loc, up = Path(tmp_loc), Path(tmp_up)
+            (loc / "docs").mkdir(parents=True)
+            (up / "docs").mkdir(parents=True)
+            (up / "docs" / "on-demand-skills.md").write_text("# On-Demand Skills\n", encoding="utf-8")
+            (loc / "docs" / "INDEX.md").write_text("# Docs Index\n", encoding="utf-8")
+
+            rep = upgrade.sync_from_source(loc, up, apply=True, backup=False)
+            self.assertIn("docs/on-demand-skills.md", rep["added"])
+            self.assertTrue(
+                any("docs/INDEX.md" in w and "docs/on-demand-skills.md" in w for w in rep["warnings"]),
+                rep["warnings"],
+            )
+
+            (loc / "docs" / "INDEX.md").write_text(
+                "# Docs Index\n- [On-Demand Skills](./on-demand-skills.md)\n",
+                encoding="utf-8",
+            )
+            rep_ok = upgrade.sync_from_source(loc, up, apply=False, backup=False)
+            self.assertFalse(any("docs/INDEX.md" in w for w in rep_ok["warnings"]), rep_ok["warnings"])
+
 
 if __name__ == "__main__":
     unittest.main()

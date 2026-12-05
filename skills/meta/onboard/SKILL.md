@@ -22,6 +22,7 @@ Run when a user clones `Locus` for the first time or asks to configure their Mem
    - For each active project/domain mentioned, copy [`hubs/_template.md`](../../../hubs/_template.md) to `hubs/<slug>.md` and fill in stack, commands, and conventions.
    - Add a routing row in [`AGENTS.md`](../../../AGENTS.md) under `Progressive Disclosure`.
 5. **Connect Globally (Optional)**: Offer to run `python scripts/connect.py --target all --apply` (preview first with `python scripts/connect.py`) so external project repos can query this Locus passively.
+   - **Harness Setup (Optional)**: See [docs/auto-save-hooks.md](../../../docs/auto-save-hooks.md) for session auto-save hooks and [docs/on-demand-skills.md](../../../docs/on-demand-skills.md) for keeping skills/MCPs on-demand.
 6. **Remind Privacy**: Remind the user to keep their personal `Locus` remote **private** (created via *Use this template* or private clone, never a public Fork) before logging real work notes or project details.
 7. **Share Everyday Triggers**: Briefly show 3 natural phrases they can use anytime without slash commands (e.g., *"Distill this session into Locus"*, *"Remember this gotcha"*, *"Update my rules so you don't repeat this"* — or their equivalent in the user's language).
 8. **Final Audit**: Run `python scripts/audit-kb.py --lint` and confirm `PASS`.

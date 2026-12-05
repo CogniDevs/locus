@@ -1,6 +1,6 @@
 # Locus — Agentic Memory Palace
 
-Portable knowledge base, cognitive router, and shared engineering skills for AI coding agents (Antigravity, Claude Code, OpenAI Codex, Cursor).
+Portable knowledge base, cognitive router, and shared engineering skills for AI coding agents (Antigravity, Claude Code, OpenAI Codex, Cursor, Gemini CLI).
 
 External projects are opened directly in their own repositories and reference `Locus` passively via global agent instructions. Never orchestrate external projects or create worktrees for them inside `Locus`.
 
@@ -27,7 +27,7 @@ External projects are opened directly in their own repositories and reference `L
 - `hubs/`: Project/domain rooms ([`hubs/_template.md`](./hubs/_template.md)).
 - `memory/`: Personal profile, preferences, and active focus.
 - `journal/`: Chronological corridor (`YYYY-MM/YYYY-MM-DD.md` + `SUMMARY.md`).
-- `skills/`: Reusable playbooks (`SKILL.md`): meta (`onboard`, `distill-session`), engineering (`preflight`, `code-review`, `diagnosing-bugs`, `git-discipline`, `release-notes`, `research`), writing (`humanizer`, `readme-craft`).
+- `skills/`: Reusable playbooks (`SKILL.md`): meta (`onboard`, `distill-session`, `skill-craft`), engineering (`preflight`, `code-review`, `diagnosing-bugs`, `git-discipline`, `release-notes`, `research`), writing (`humanizer`, `readme-craft`).
 - `archive/`: Cold storage for retired items ([`archive/README.md`](./archive/README.md)); never indexed.
 
 ---
@@ -37,6 +37,8 @@ External projects are opened directly in their own repositories and reference `L
 | Condition / Intent | Read Target |
 | :--- | :--- |
 | First-time setup / configuring Locus for a user | [`skills/meta/onboard/SKILL.md`](./skills/meta/onboard/SKILL.md) |
+| Authoring, updating, or packaging a skill | [`skills/meta/skill-craft/SKILL.md`](./skills/meta/skill-craft/SKILL.md) |
+| Reducing global skill/MCP token bloat per harness | [`docs/on-demand-skills.md`](./docs/on-demand-skills.md) |
 | Fast targeted lookup across all layers | Run `python scripts/search-kb.py "<keywords>" --compact` (never load full `journal/` or `docs/` upfront) |
 | Chronological context around a date | Run `python scripts/search-kb.py --timeline YYYY-MM-DD` |
 | Before researching a recurring issue or pattern | Run `python scripts/search-kb.py "<keywords>" --scope knowledge --compact` first |
@@ -56,6 +58,7 @@ External projects are opened directly in their own repositories and reference `L
 | **Claude Code** | `CLAUDE.md` (`@AGENTS.md`) | Direct bash, `/compact`, native `AGENTS.md` support |
 | **Cursor** | `.cursorrules` -> `AGENTS.md` | Target indexing via `@Files`, Composer multi-file diffs |
 | **Codex / CLI** | `AGENTS.md` | CLI mode; Distill-and-Reset cycle via [`memory/active-focus.md`](./memory/active-focus.md) |
+| **Gemini CLI** | `GEMINI.md` / `AGENTS.md` | `.agents/skills/`, `.gemini/settings.json` (`gemini skills/mcp disable`) |
 
 > **Thin-Shim Contract**: `CLAUDE.md`, `GEMINI.md`, and `.cursorrules` MUST stay pointer-only (`<= 8` non-empty lines, referencing `AGENTS.md`). Edit rules exclusively in `AGENTS.md`.
 

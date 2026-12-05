@@ -38,6 +38,7 @@ ALLOWED_LEVELS = {"MUST", "SHOULD", "MAY"}
 SHIM_MAX_NONEMPTY_LINES = 8
 AGENTS_MAX_NONEMPTY_LINES = 200
 SKILL_MAX_NONEMPTY_LINES = 250
+SKILL_DESC_MAX_CHARS = 250
 CARD_MAX_NONEMPTY_LINES = 220
 INBOX_STALE_DAYS = 14
 SHIM_SPECS: tuple[tuple[str, bool], ...] = (
@@ -287,8 +288,9 @@ def audit_secrets(repo_root: Path) -> list[str]:
         root_dir = repo_root / root_name
         if not root_dir.is_dir():
             continue
+        allowed_suffixes = (".md", ".json", ".py", ".sh") if root_name == "skills" else (".md", ".json")
         for path in sorted(root_dir.rglob("*")):
-            if path.is_file() and path.suffix.lower() in (".md", ".json"):
+            if path.is_file() and path.suffix.lower() in allowed_suffixes:
                 candidates.append(path)
 
     for path in candidates:
@@ -302,6 +304,55 @@ def audit_secrets(repo_root: Path) -> list[str]:
                 errors.append(f"{rel}: potential secret leak detected ({label})")
                 break
     return errors
+
+
+def _lint_skill_frontmatter(skill_md: Path, rel: str, text: str) -> list[str]:
+    """Validate that SKILL.md has YAML frontmatter with 'name' and single-line 'description' <= 250 chars."""
+    warnings: list[str] = []
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        warnings.append(f"{rel}: missing YAML frontmatter (expected '---' block with name and description)")
+        return warnings
+    end_idx = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    if end_idx is None:
+        warnings.append(f"{rel}: unterminated YAML frontmatter (missing closing '---')")
+        return warnings
+
+    fm_lines = lines[1:end_idx]
+    name_val: str | None = None
+    desc_idx: int | None = None
+    desc_rest = ""
+    for idx, line in enumerate(fm_lines):
+        if name_val is None:
+            nm = re.match(r"^name:\s*(.*)$", line)
+            if nm:
+                name_val = nm.group(1).strip().strip("'\"")
+        if desc_idx is None:
+            dm = re.match(r"^description:\s*(.*)$", line)
+            if dm:
+                desc_idx = idx
+                desc_rest = dm.group(1).strip()
+
+    if not name_val:
+        warnings.append(f"{rel}: missing or empty 'name' in SKILL.md frontmatter")
+
+    if desc_idx is None:
+        warnings.append(f"{rel}: missing 'description' in SKILL.md frontmatter")
+    else:
+        has_indented_next = desc_idx + 1 < len(fm_lines) and fm_lines[desc_idx + 1].startswith((" ", "\t"))
+        if desc_rest in (">", ">-", ">+", "|", "|-", "|+") or (desc_rest and has_indented_next):
+            warnings.append(f"{rel}: 'description' in SKILL.md frontmatter must be single-line")
+        elif not desc_rest and has_indented_next:
+            warnings.append(f"{rel}: 'description' in SKILL.md frontmatter must be single-line")
+        else:
+            desc_clean = desc_rest.strip("'\"")
+            if not desc_clean:
+                warnings.append(f"{rel}: empty 'description' in SKILL.md frontmatter")
+            elif len(desc_clean) > SKILL_DESC_MAX_CHARS:
+                warnings.append(
+                    f"{rel}: SKILL.md description too long ({len(desc_clean)} chars > {SKILL_DESC_MAX_CHARS})"
+                )
+    return warnings
 
 
 def lint_wiki_health(repo_root: Path) -> list[str]:
@@ -319,12 +370,14 @@ def lint_wiki_health(repo_root: Path) -> list[str]:
     skills_dir = repo_root / "skills"
     if skills_dir.is_dir():
         for skill_md in sorted(skills_dir.rglob("SKILL.md")):
-            non_empty = [l for l in skill_md.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
+            text = skill_md.read_text(encoding="utf-8", errors="replace")
+            rel = skill_md.relative_to(repo_root).as_posix()
+            non_empty = [l for l in text.splitlines() if l.strip()]
             if len(non_empty) > SKILL_MAX_NONEMPTY_LINES:
-                rel = skill_md.relative_to(repo_root).as_posix()
                 warnings.append(
                     f"{rel}: oversized SKILL.md ({len(non_empty)} non-empty lines > {SKILL_MAX_NONEMPTY_LINES}; split into references/)"
                 )
+            warnings.extend(_lint_skill_frontmatter(skill_md, rel, text))
 
     knowledge_dir = repo_root / "knowledge"
     for sub in KNOWLEDGE_SUBDIRS:

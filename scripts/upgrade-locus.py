@@ -7,6 +7,7 @@ import argparse
 import difflib
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +25,7 @@ CORE_PATTERNS = (
     "examples/*.md",
     "hubs/_template.md",
     "docs/auto-save-hooks.md",
+    "docs/on-demand-skills.md",
     "skills/**/*.md",
 )
 
@@ -97,6 +99,29 @@ def _check_config_warnings(local_root: Path, upstream_root: Path) -> list[str]:
             ]
             if missing_headings:
                 warnings.append(f"WARN: AGENTS.md is missing upstream section(s): {', '.join(missing_headings)}")
+
+    docs_dir = local_root / "docs"
+    docs_index = docs_dir / "INDEX.md"
+    if docs_index.is_file():
+        index_text = docs_index.read_text(encoding="utf-8", errors="replace")
+        indexed_paths: set[Path] = set()
+        for match in re.finditer(r"\[[^\]]*\]\(([^)]+)\)", index_text):
+            raw_target = match.group(1).strip()
+            if raw_target and not raw_target.startswith(("http://", "https://", "mailto:", "#", "data:", "/", "file://")):
+                clean = raw_target.split("#", 1)[0].split("?", 1)[0]
+                if clean:
+                    indexed_paths.add((docs_dir / clean).resolve())
+        missing_docs: list[str] = []
+        for pattern in CORE_PATTERNS:
+            if not pattern.startswith("docs/") or not pattern.endswith(".md"):
+                continue
+            doc_path = local_root / pattern
+            if doc_path.is_file() and doc_path.resolve() not in indexed_paths:
+                missing_docs.append(pattern)
+        if missing_docs:
+            warnings.append(
+                f"WARN: docs/INDEX.md is missing link(s) to synced core doc(s): {', '.join(missing_docs)}"
+            )
 
     return warnings
 

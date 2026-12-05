@@ -2,7 +2,7 @@
 
 <div align="center">
   <h1 style="border-bottom: none">Locus</h1>
-  <p>Git-first Дворец Памяти (стартер-пак) для AI-агентов: Antigravity, Claude Code, OpenAI Codex, Cursor и Windsurf.</p>
+  <p>Git-first Дворец Памяти (стартер-пак) для AI-агентов: Antigravity, Claude Code, OpenAI Codex, Cursor, Gemini CLI и Windsurf.</p>
   <p>
     <a href="https://github.com/CogniDevs/locus/generate"><img src="https://img.shields.io/badge/Use_This_Template-Private_Repo-2ea44f?style=for-the-badge&logo=github" alt="Use this template" /></a>
     <a href="#быстрый-старт"><img src="https://img.shields.io/badge/Быстрый_старт-2_мин-0969da?style=for-the-badge" alt="Быстрый старт" /></a>
@@ -31,7 +31,7 @@ Locus делит базу знаний на изолированные слои 
 - **Якоря (`knowledge/`)**: атомарные карточки (`cards/`, `gotchas/`, `patterns/`), связанные через `related`, `superseded_by` и триггеры `recall_when`, с индексом 1:1 в `knowledge/index.json`.
 - **Коридор времени (`journal/`)**: подневные выжимки (`YYYY-MM/YYYY-MM-DD.md`) и месячные сводки (`SUMMARY.md`), доступные через `--timeline`.
 - **Память (`memory/`)**: профиль, предпочтения и текущий фокус, заполняются через `/onboard` и обновляются при поправках (`Lesson Pass`).
-- **Скиллы (`skills/`)**: готовые сценарии (`onboard`, `distill-session`, `preflight`, `code-review`, `diagnosing-bugs`, `git-discipline`, `release-notes`, `research`, `humanizer`, `readme-craft`), подгружаются только при вызове.
+- **Скиллы (`skills/`)**: готовые сценарии (`onboard`, `distill-session`, `skill-craft`, `preflight`, `code-review`, `diagnosing-bugs`, `git-discipline`, `release-notes`, `research`, `humanizer`, `readme-craft`), подгружаются только при вызове (ограничение скоупа по харнесам см. в [docs/on-demand-skills.md](./docs/on-demand-skills.md)).
 - **Маршрут входа (`AGENTS.md` + шимы)**: держит стартовый контекст компактным (`<= 200` строк) и направляет поиск через `scripts/search-kb.py`.
 
 ---
@@ -51,7 +51,7 @@ Locus делит базу знаний на изолированные слои 
    ```
 
 3. **Пройдите настройку (около 2 минут)**:
-   Откройте репозиторий в вашем AI-агенте (Antigravity, Claude Code, Codex, Cursor) и напишите:
+   Откройте репозиторий в вашем AI-агенте (Antigravity, Claude Code, Codex, Cursor, Gemini CLI) и напишите:
    > `Onboard me and set up my Locus` (или: *«Познакомься со мной и настрой мой Локус»*)
 
    Агент запустит `skills/meta/onboard/SKILL.md`, задаст 5–6 коротких вопросов (язык, стек, формат коммитов, активные проекты) и сам заполнит `memory/user-profile.md`, `memory/user-preferences.md` и первую комнату в `hubs/`.
@@ -106,6 +106,7 @@ python scripts/upgrade-locus.py --apply   # применить обновлен�
 | **Claude Code** | `CLAUDE.md` -> `AGENTS.md` | Нативный `@AGENTS.md`, `/compact` |
 | **Cursor** | `.cursorrules` -> `AGENTS.md` | Указатель на `AGENTS.md` |
 | **OpenAI Codex / CLI** | `AGENTS.md` | Нативная поддержка `AGENTS.md` |
+| **Gemini CLI** | `GEMINI.md` / `AGENTS.md` | `.agents/skills/`, `.gemini/settings.json` |
 
 ---
 
