@@ -417,7 +417,7 @@ def lint_wiki_health(repo_root: Path) -> list[str]:
         now = time.time()
         stale_cutoff = INBOX_STALE_DAYS * 86400
         for md_file in sorted(inbox_dir.glob("*.md")):
-            if md_file.name.upper() == "README.MD":
+            if md_file.name.upper() == "README.MD" or "-session-" in md_file.name:
                 continue
             m_date = re.match(r"^(\d{4}-\d{2}-\d{2})\b", md_file.stem)
             if m_date:
@@ -460,6 +460,10 @@ def main() -> int:
         print(f"FAIL: {len(all_errors)} issue(s) found:")
         for err in all_errors:
             print(f"  - {err}")
+        if lint_warnings and (args.lint or args.strict):
+            print(f"LINT WARNINGS ({len(lint_warnings)}):")
+            for warn in lint_warnings:
+                print(f"  - {warn}")
         return 1
 
     if lint_warnings:

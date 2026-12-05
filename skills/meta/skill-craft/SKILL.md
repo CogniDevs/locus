@@ -58,9 +58,12 @@ description: <Single-line <= 200 chars: what it does + "Use when ...">
 - <Hard constraint or verification check>
 ```
 
-## 5. Verification
+**Authoring Quality**: Encode the concrete tools, intermediate workflow steps, and verification criteria a domain expert actually uses — never prompt "act as a top X" (it mimics vocabulary instead of rigor).
+
+## 5. Verification & Maintenance
 
 Before finishing:
 - Confirm `name` and single-line `description` (`<= 200` chars) are present.
 - Confirm `SKILL.md` is `<= 250` non-empty lines with zero emojis.
 - Run `python scripts/audit-kb.py --strict` if authoring inside a Locus repo.
+- **Skill Decay & Pruning**: Periodically review older skills and remove obsolete model-workaround instructions when newer models no longer need them; never remove safety, `preflight`, or review gates without explicit user confirmation.

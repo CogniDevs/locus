@@ -157,11 +157,10 @@ class LocusScriptsTest(unittest.TestCase):
             self.assertEqual(len(link_errs), 1)
             self.assertIn("./missing.md", link_errs[0])
 
-    def test_audit_index_shims_and_upgrade_only_scripts(self) -> None:
+    def test_audit_index_and_shims(self) -> None:
         sys.path.insert(0, str(SCRIPTS_DIR))
         import importlib
         audit_kb = importlib.import_module("audit-kb")
-        upgrade = importlib.import_module("upgrade-locus")
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_root = Path(tmp)
@@ -179,22 +178,6 @@ class LocusScriptsTest(unittest.TestCase):
             (tmp_root / "CLAUDE.md").write_text("\n".join(["line"] * 10), encoding="utf-8")
             _, shim_errs = audit_kb.audit_instruction_shims(tmp_root)
             self.assertTrue(any("CLAUDE.md" in e for e in shim_errs))
-
-        with tempfile.TemporaryDirectory() as tmp_loc, tempfile.TemporaryDirectory() as tmp_up:
-            loc, up = Path(tmp_loc), Path(tmp_up)
-            (loc / "scripts").mkdir(parents=True)
-            (loc / "skills" / "meta" / "onboard").mkdir(parents=True)
-            (loc / "scripts" / "search-kb.py").write_text("# old\n", encoding="utf-8")
-            (loc / "skills" / "meta" / "onboard" / "SKILL.md").write_text("# custom\n", encoding="utf-8")
-
-            (up / "scripts").mkdir(parents=True)
-            (up / "skills" / "meta" / "onboard").mkdir(parents=True)
-            (up / "scripts" / "search-kb.py").write_text("# new\n", encoding="utf-8")
-            (up / "skills" / "meta" / "onboard" / "SKILL.md").write_text("# upstream\n", encoding="utf-8")
-
-            rep = upgrade.sync_from_source(loc, up, apply=True, backup=False, only="scripts")
-            self.assertEqual(rep["updated"], ["scripts/search-kb.py"])
-            self.assertEqual((loc / "skills" / "meta" / "onboard" / "SKILL.md").read_text(encoding="utf-8"), "# custom\n")
 
     def test_add_locus_creates_and_prevents_duplicates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -236,30 +219,6 @@ class LocusScriptsTest(unittest.TestCase):
             )
             self.assertNotEqual(dup.returncode, 0)
 
-    def test_upgrade_locus_preserves_user_data(self) -> None:
-        sys.path.insert(0, str(SCRIPTS_DIR))
-        import importlib
-        upgrade = importlib.import_module("upgrade-locus")
-
-        with tempfile.TemporaryDirectory() as tmp_loc, tempfile.TemporaryDirectory() as tmp_up:
-            loc, up = Path(tmp_loc), Path(tmp_up)
-            (loc / "memory").mkdir(parents=True)
-            (loc / "scripts").mkdir(parents=True)
-            (loc / "memory" / "user-profile.md").write_text("MY PERSONAL DATA\n", encoding="utf-8")
-            (loc / "scripts" / "search-kb.py").write_text("# old version\n", encoding="utf-8")
-
-            (up / "memory").mkdir(parents=True)
-            (up / "scripts").mkdir(parents=True)
-            (up / "memory" / "user-profile.md").write_text("BLANK TEMPLATE\n", encoding="utf-8")
-            (up / "scripts" / "search-kb.py").write_text("# new version\n", encoding="utf-8")
-
-            rep = upgrade.sync_from_source(loc, up, apply=True, backup=True, show_diff=True)
-            self.assertEqual(rep["updated"], ["scripts/search-kb.py"])
-            self.assertIn("+# new version", rep["diffs"]["scripts/search-kb.py"])
-            self.assertEqual((loc / "scripts" / "search-kb.py").read_text(encoding="utf-8"), "# new version\n")
-            self.assertTrue((loc / "scripts" / "search-kb.py.pre-upgrade.bak").is_file())
-            self.assertEqual((loc / "memory" / "user-profile.md").read_text(encoding="utf-8"), "MY PERSONAL DATA\n")
-
     def test_connect_posix_paths_and_disconnect(self) -> None:
         sys.path.insert(0, str(SCRIPTS_DIR))
         import importlib
@@ -287,21 +246,6 @@ class LocusScriptsTest(unittest.TestCase):
         self.assertTrue(search_kb._fuzzy_token_match("сессию", "сессия"))
         self.assertTrue(search_kb._fuzzy_token_match("entries", "entry"))
         self.assertFalse(search_kb._fuzzy_token_match("тест", "текст"))
-
-    def test_upgrade_locus_syncs_skill_subfiles(self) -> None:
-        sys.path.insert(0, str(SCRIPTS_DIR))
-        import importlib
-        upgrade = importlib.import_module("upgrade-locus")
-
-        with tempfile.TemporaryDirectory() as tmp_loc, tempfile.TemporaryDirectory() as tmp_up:
-            loc, up = Path(tmp_loc), Path(tmp_up)
-            ref_up = up / "skills" / "engineering" / "code-review" / "references"
-            ref_up.mkdir(parents=True)
-            (ref_up / "checklist.md").write_text("# Checklist\n", encoding="utf-8")
-
-            rep = upgrade.sync_from_source(loc, up, apply=True, only="skills")
-            self.assertEqual(rep["added"], ["skills/engineering/code-review/references/checklist.md"])
-            self.assertTrue((loc / "skills" / "engineering" / "code-review" / "references" / "checklist.md").is_file())
 
     def test_audit_schema_cycles_inline_code_and_inbox_date(self) -> None:
         sys.path.insert(0, str(SCRIPTS_DIR))
@@ -619,27 +563,6 @@ class LocusScriptsTest(unittest.TestCase):
             self.assertIn("card-rel-ok", rel_ids)
             self.assertNotIn("card-rel-sup", rel_ids)
 
-    def test_upgrade_locus_warns_on_gitignore_drift_and_preserves_backup(self) -> None:
-        sys.path.insert(0, str(SCRIPTS_DIR))
-        import importlib
-        upgrade = importlib.import_module("upgrade-locus")
-
-        with tempfile.TemporaryDirectory() as tmp_loc, tempfile.TemporaryDirectory() as tmp_up:
-            loc, up = Path(tmp_loc), Path(tmp_up)
-            (loc / "scripts").mkdir(parents=True)
-            (up / "scripts").mkdir(parents=True)
-            (loc / "scripts" / "search-kb.py").write_text("# v1\n", encoding="utf-8")
-            (loc / "scripts" / "search-kb.py.pre-upgrade.bak").write_text("# original backup\n", encoding="utf-8")
-            (up / "scripts" / "search-kb.py").write_text("# v2\n", encoding="utf-8")
-            (loc / ".gitignore").write_text("*.pyc\n", encoding="utf-8")
-            (up / ".gitignore").write_text("*.pyc\ninbox/*-session-*.md\n", encoding="utf-8")
-
-            rep = upgrade.sync_from_source(loc, up, apply=True, backup=True)
-            self.assertTrue(any(".gitignore" in w and "inbox/*-session-*.md" in w for w in rep["warnings"]))
-            self.assertEqual((loc / "scripts" / "search-kb.py.pre-upgrade.bak").read_text(encoding="utf-8"), "# original backup\n")
-            self.assertTrue((loc / "scripts" / "search-kb.py.pre-upgrade.1.bak").is_file())
-            self.assertTrue(any("pre-upgrade.bak" in w for w in rep["warnings"]))
-
     def test_hooks_claude_and_codex_formats(self) -> None:
         sys.path.insert(0, str(SCRIPTS_DIR))
         import importlib
@@ -799,33 +722,72 @@ class LocusScriptsTest(unittest.TestCase):
             self.assertTrue(any("skills/multi/helper.py" in e for e in secret_errs), secret_errs)
             self.assertTrue(any("skills/multi/run.sh" in e for e in secret_errs), secret_errs)
 
-    def test_upgrade_locus_warns_when_core_doc_missing_from_index(self) -> None:
+    def test_grade_task_ranks_and_context_multiplier(self) -> None:
         sys.path.insert(0, str(SCRIPTS_DIR))
-        import importlib
-        upgrade = importlib.import_module("upgrade-locus")
+        gt = __import__("grade-task")
 
-        self.assertIn("docs/on-demand-skills.md", upgrade.CORE_PATTERNS)
+        # 1. All 4 levels (C, B, A, S) reachable with 0 score-vs-profile inversions across all 1,296 grid combos
+        seen_ranks: set[str] = set()
+        order = {"C": 0, "B": 1, "A": 2, "S": 3}
+        grid: list[tuple[float, int]] = []
+        for mult in gt.CONTEXT_MULTIPLIERS.values():
+            for s in (1, 2, 3):
+                for r in (0, 1, 2, 3):
+                    for n in (0, 1, 2, 3):
+                        for a in (0, 1, 2):
+                            for c in (0, 1, 2):
+                                res = gt.grade_task(s, r, n, a, c, mult)
+                                rk = str(res["rank"])
+                                seen_ranks.add(rk)
+                                grid.append((float(res["score"]), order[rk]))
+        self.assertEqual(seen_ranks, {"C", "B", "A", "S"})
+        grid.sort(key=lambda item: item[0])
+        for i in range(len(grid) - 1):
+            self.assertLessEqual(grid[i][1], grid[i + 1][1], f"Inversion at {grid[i]} vs {grid[i + 1]}")
 
-        with tempfile.TemporaryDirectory() as tmp_loc, tempfile.TemporaryDirectory() as tmp_up:
-            loc, up = Path(tmp_loc), Path(tmp_up)
-            (loc / "docs").mkdir(parents=True)
-            (up / "docs").mkdir(parents=True)
-            (up / "docs" / "on-demand-skills.md").write_text("# On-Demand Skills\n", encoding="utf-8")
-            (loc / "docs" / "INDEX.md").write_text("# Docs Index\n", encoding="utf-8")
+        # 2. Ambiguity=1 adds User-Simulator on code (Standard+); Ambiguity=2 lifts Micro -> Standard and adds Red-Team on Complex+
+        amb1 = gt.grade_task(2, 1, 0, 1, 1, 1.0, "code")
+        self.assertIn("User-Simulator", str(amb1["gates"]))
 
-            rep = upgrade.sync_from_source(loc, up, apply=True, backup=False)
-            self.assertIn("docs/on-demand-skills.md", rep["added"])
-            self.assertTrue(
-                any("docs/INDEX.md" in w and "docs/on-demand-skills.md" in w for w in rep["warnings"]),
-                rep["warnings"],
-            )
+        amb2_micro = gt.grade_task(1, 0, 0, 2, 0, 1.0, "code")
+        self.assertEqual(amb2_micro["profile"], "standard")
+        self.assertEqual(amb2_micro["guardrail_applied"], "ambiguity_floor_standard")
 
-            (loc / "docs" / "INDEX.md").write_text(
-                "# Docs Index\n- [On-Demand Skills](./on-demand-skills.md)\n",
-                encoding="utf-8",
-            )
-            rep_ok = upgrade.sync_from_source(loc, up, apply=False, backup=False)
-            self.assertFalse(any("docs/INDEX.md" in w for w in rep_ok["warnings"]), rep_ok["warnings"])
+        amb2_complex = gt.grade_task(2, 2, 1, 2, 1, 1.4, "code")
+        self.assertIn("Adversarial Red-Team + Judge", str(amb2_complex["gates"]))
+
+        # 3. Risk=3 floor enforces Complex (A)
+        rf = gt.grade_task(1, 3, 0, 0, 0, 1.0, "code")
+        self.assertEqual(rf["rank"], "A")
+        self.assertEqual(rf["guardrail_applied"], "risk_floor_complex")
+
+        # 4. Hybrid kinds (--kind code,infra) merge both playbooks without duplicates
+        hybrid = json.loads(
+            _run("grade-task.py", "--kind", "code,infra", "--scope", "2", "--risk", "2", "--novelty", "1", "--context", "work", "--json").stdout
+        )
+        self.assertEqual(hybrid["badge"], "[A | code,infra]")
+        self.assertIn("Dry-run", hybrid["gates"])
+        self.assertIn("Tier 2 code-review", hybrid["gates"])
+        self.assertNotIn("parallel_sharded", hybrid["execution_mode"])
+
+        # 5. Pure research with Coupling=0 & Scope>=2 uses parallel_readers
+        res_research = json.loads(
+            _run("grade-task.py", "--kind", "research", "--scope", "3", "--risk", "0", "--novelty", "3", "--coupling", "0", "--ambiguity", "2", "--context", "work", "--json").stdout
+        )
+        self.assertIn("parallel_readers", res_research["execution_mode"])
+        self.assertIn("Adversarial Red-Team + Judge", res_research["gates"])
+        self.assertNotIn("Red-First", res_research["preflight"])
+
+        # 6. Reject nan / inf / 1e308 overflow / bad kind / non-int
+        for bad_args in (
+            ("--scope", "1", "--risk", "0", "--novelty", "0", "--multiplier", "nan"),
+            ("--scope", "1", "--risk", "0", "--novelty", "0", "--multiplier", "inf"),
+            ("--scope", "3", "--risk", "3", "--novelty", "3", "--multiplier", "1e308", "--json"),
+            ("--scope", "1", "--risk", "0", "--novelty", "0", "--kind", "unknown"),
+            ("--scope", "abc", "--risk", "0", "--novelty", "0"),
+        ):
+            bad = _run("grade-task.py", *bad_args)
+            self.assertNotEqual(bad.returncode, 0, bad_args)
 
 
 if __name__ == "__main__":

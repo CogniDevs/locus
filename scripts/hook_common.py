@@ -103,7 +103,19 @@ def infer_context(
                 continue
             stem_low = stem.lower()
             stem_norm = stem_low.replace("-", "").replace("_", "")
-            if stem_low in tokens or (len(stem_norm) >= 3 and stem_norm in tokens):
+            aliases: set[str] = {stem_low, stem_norm}
+            try:
+                head = "\n".join(hub_file.read_text(encoding="utf-8", errors="ignore").splitlines()[:10])
+                m_alias = re.search(r"(?im)^aliases\s*:\s*(.+)$", head)
+                if m_alias:
+                    for raw_alias in m_alias.group(1).split(","):
+                        al = raw_alias.strip().lower()
+                        if al:
+                            aliases.add(al)
+                            aliases.add(al.replace("-", "").replace("_", ""))
+            except OSError:
+                pass
+            if any(a in tokens for a in aliases if len(a) >= 2):
                 matched_hub = stem
                 break
 

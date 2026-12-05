@@ -89,12 +89,36 @@ python scripts/audit-kb.py --strict
 ```
 Validates `knowledge/index.json` parity and graph links (`related`, `superseded_by`, `pinned`, `stale`), thin instruction shims (`<= 8` lines), relative Markdown links, size budgets (`AGENTS.md <= 200`, `SKILL.md <= 250`, cards `<= 220`), stale `inbox/` notes, and accidental secret or key leaks (`audit_secrets`).
 
-### `scripts/upgrade-locus.py`
-Pull core updates (new scripts, tests, built-in skills) from upstream `CogniDevs/locus` without overwriting your personal `memory/`, `journal/`, `hubs/`, `knowledge/`, or `AGENTS.md`:
+### Syncing Updates from Upstream
+Instead of blind file-overwriting scripts, ask your agent in plain language to check `https://github.com/CogniDevs/locus` (or a local upstream clone) for new scripts, patterns, or skill improvements and selectively port only what fits your customized Locus without overwriting your own `memory/`, `hubs/`, or edited skills.
+
+### `scripts/grade-task.py`
+Deterministic 4-level task & domain router (`C / B / A / S` across `code`, `research`, `infra`, `docs`) with context multipliers (`personal`, `oss`, `work`) that outputs formal report badges (`[A | code]`, `[S | code,infra]`) and required workflow gates:
 ```bash
-python scripts/upgrade-locus.py           # dry-run diff preview
-python scripts/upgrade-locus.py --apply   # update core files (creates .pre-upgrade.bak backups)
+python scripts/grade-task.py --kind code,infra --scope 2 --risk 2 --novelty 1 --ambiguity 1 --context work
 ```
+
+<details>
+<summary>How 4-Level Grading & Domain Playbooks Work (click to expand)</summary>
+
+Trivial edits (`C`) and pure read-only lookups skip `grade-task.py` directly (~80% of daily tasks). For everything else, `grade-task.py` maps `(Domain × Profile)` into exact steps and supports hybrid tasks (`--kind code,infra`):
+
+| Score | Badge | Profile | `code` | `research` | `infra` | `docs` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `<= 2.20` | `C` | **Micro** | Direct edit (`Tier 0/1`) | Targeted `rg` / `search-kb` | Syntax lint | Direct edit + link check |
+| `2.21–4.50` | `B` | **Standard** | Steps 2 & 4 (`Tester`) | Questions + 2+ sources | Rollback note + `--dry-run` | Outline + `Two-Pass` |
+| `4.51–7.50` | `A` | **Complex** | Full `preflight` + `Tier 2` | Parallel readers + evidence audit | Pre-Mortem + `--dry-run` + review | References + fact/link audit |
+| `> 7.50` | `S` | **High-Stakes** | Plan + PoC + `worktree` + `Tier 2` | Brief + `Red-Team + Judge` | Snapshot + staged rollout + `Red-Team` | Outline + `Red-Team + Judge` |
+
+</details>
+
+<details>
+<summary>Built-in Quality & Review Workflows (Red-Team, Phase Tooling Check)</summary>
+
+- **Adversarial Red-Team + Judge** ([`knowledge/patterns/tiered-review-gates.md`](./knowledge/patterns/tiered-review-gates.md)): For high-stakes architecture, research, or prose without deterministic tests, spawn 2–4 orthogonal fresh-context critics (`<= 5 findings` each with `file:line` citations), then pass findings through one fresh **Judge** (`1 Cycle + Delta Rule`).
+- **Phase Tooling Check** ([`knowledge/patterns/task-grading-and-tooling.md`](./knowledge/patterns/task-grading-and-tooling.md)): Before finalizing a plan (`Standard`+ or `Novelty >= 2`), verify local CLIs (`Get-Command` / `command -v`), check manifests/MCP configs for libraries/servers, and pick a fallback if a tool is missing.
+
+</details>
 
 ---
 

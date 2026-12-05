@@ -89,12 +89,36 @@ python scripts/audit-kb.py --strict
 ```
 Проверяет паритет и связи `knowledge/index.json` (`related`, `superseded_by`, `pinned`, `stale`), тонкие шимы (`<= 8` строк), относительные Markdown-ссылки, лимиты размера (`AGENTS.md <= 200`, `SKILL.md <= 250`, карточки `<= 220`), старые заметки в `inbox/` и случайную утечку ключей (`audit_secrets`).
 
-### `scripts/upgrade-locus.py`
-Вытягивает обновления ядра (новые скрипты, тесты, встроенные скиллы) из `CogniDevs/locus`, не затрагивая ваши личные `memory/`, `journal/`, `hubs/`, `knowledge/` и `AGENTS.md`:
+### Обновление из исходного шаблона
+Вместо слепой перезаписи файлов скриптом достаточно попросить агента на обычном языке: посмотри обновления в `https://github.com/CogniDevs/locus` (или локальной копии шаблона) и аккуратно перенеси только нужные фишки и скрипты, не затирая твои `memory/`, `hubs/` и кастомизированные скиллы.
+
+### `scripts/grade-task.py`
+Детерминированный 4-уровневый роутер сложности и доменов (`C / B / A / S` для `code`, `research`, `infra`, `docs`) с коэффициентом контекста (`personal`, `oss`, `work`). Выдаёт формальный бейдж для отчётов (`[A | code]`, `[S | code,infra]`) и нужные этапы проверки:
 ```bash
-python scripts/upgrade-locus.py           # предпросмотр (dry-run)
-python scripts/upgrade-locus.py --apply   # применить обновления ядра (создаёт .pre-upgrade.bak)
+python scripts/grade-task.py --kind code,infra --scope 2 --risk 2 --novelty 1 --ambiguity 1 --context work
 ```
+
+<details>
+<summary>Как устроен 4-уровневый грейдинг и доменные профили (нажмите, чтобы раскрыть)</summary>
+
+Тривиальные правки (`C`) и простой read-only поиск пропускают скрипт напрямую (~80% рутины). Для остальных задач `grade-task.py` подбирает шаги по матрице `(Домен × Профиль)` и поддерживает гибридные задачи (`--kind code,infra`):
+
+| Score | Бейдж | Профиль | `code` | `research` | `infra` | `docs` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `<= 2.20` | `C` | **Micro** | Правка (`Tier 0/1`) | Точечный `rg` / `search-kb` | Линт синтаксиса | Правка + проверка ссылок |
+| `2.21–4.50` | `B` | **Standard** | Steps 2 & 4 (`Tester`) | Вопросы + 2+ источника | План отката + `--dry-run` | План + `Two-Pass` |
+| `4.51–7.50` | `A` | **Complex** | Полный `preflight` + `Tier 2` | Параллельные ридеры + аудит фактов | Pre-Mortem + `--dry-run` + ревью | Первоисточники + аудит ссылок |
+| `> 7.50` | `S` | **High-Stakes** | План + PoC + `worktree` + `Tier 2` | Бриф + `Red-Team + Judge` | Бэкап + staged rollout + `Red-Team` | Структура + `Red-Team + Judge` |
+
+</details>
+
+<details>
+<summary>Встроенные практики качества (Red-Team, Phase Tooling Check)</summary>
+
+- **Adversarial Red-Team + Judge** ([`knowledge/patterns/tiered-review-gates.md`](./knowledge/patterns/tiered-review-gates.md)): для сложной архитектуры, исследований и текстов без автотестов запускаются 2–4 ортогональных критика в свежем контексте (`<= 5` замечаний каждый со ссылками `file:line`), а свежий **Судья** отсеивает шум (`1 Cycle + Delta Rule`).
+- **Phase Tooling Check** ([`knowledge/patterns/task-grading-and-tooling.md`](./knowledge/patterns/task-grading-and-tooling.md)): перед финализацией плана (`Standard`+ или `Novelty >= 2`) проверить локальные CLI (`Get-Command` / `command -v`), манифесты/MCP для библиотек и серверов, и выбрать fallback, если инструмента нет.
+
+</details>
 
 ---
 

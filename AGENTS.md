@@ -68,5 +68,7 @@ External projects are opened directly in their own repositories and reference `L
 Pick the execution path deterministically without extra planning turns:
 - **Multi-file codebase survey / static research** -> read-only `research` subagent or `search-kb.py` first.
 - **Live web UI / localhost preview / black-box UX check** -> `browser` subagent (never probe UI via `curl` unless CLI is requested).
-- **Non-trivial feature / multi-file change** -> [`skills/engineering/preflight/SKILL.md`](./skills/engineering/preflight/SKILL.md) (Phase 0) -> `Developer` -> `Tester` -> `User-Simulator` (UI/UX/CLI/flows, 1 pass).
+- **Trivial / Micro edit (1–2 files, Risk <= 1, Novelty <= 1, Ambiguity <= 1)** -> edit directly -> `Tier 0/1` check (skip `grade-task.py` and `preflight`).
+- **Non-trivial feature / multi-file change** -> grade task (`C`/`B`/`A`/`S` via `scripts/grade-task.py` in Locus or rubric in `preflight`) -> [`skills/engineering/preflight/SKILL.md`](./skills/engineering/preflight/SKILL.md) -> `Developer` -> `Tester` -> `User-Simulator` (if UX/CLI changes).
+- **High-stakes architecture / research / prose review (no deterministic tests)** -> `Adversarial Red-Team + Judge` in [`knowledge/patterns/tiered-review-gates.md`](./knowledge/patterns/tiered-review-gates.md) (Tier 2, 1 cycle + delta).
 - **User correction or broken recipe** -> `Lesson Pass` in [`skills/meta/distill-session/SKILL.md`](./skills/meta/distill-session/SKILL.md) (patch used `SKILL.md` / `knowledge/` in place or update `memory/`).

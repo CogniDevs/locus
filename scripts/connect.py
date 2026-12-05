@@ -23,7 +23,7 @@ def _build_block(locus_root: Path) -> str:
             "## Locus (External Memory Palace)",
             f"- Knowledge base path: `{root_str}` (never reference this path inside external project repos).",
             f'- Before non-trivial tasks or on errors, run: `python "{search_py}" "<keywords>" --compact`',
-            f'- To log milestones automatically into git-tracked Markdown: `python "{auto_log_py}" --topic "<topic>" --summary "<summary>"` or follow `{distill_md}`.',
+            f'- To log milestones explicitly into git-tracked Markdown: `python "{auto_log_py}" --topic "<topic>" --summary "<summary>"` or follow `{distill_md}`.',
             END_MARKER,
         ]
     )
@@ -94,6 +94,9 @@ def main() -> int:
             continue
 
         updated = _upsert_block(existing, block)
+        if args.target == "all" and not path.parent.is_dir():
+            print(f"[SKIPPED] Client directory not present for {label}: {path.parent}")
+            continue
         if not args.apply:
             print(f"[DRY-RUN] Would update {label}: {path}")
         else:

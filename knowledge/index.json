@@ -68,11 +68,16 @@
       "checklists",
       "token-economy",
       "user-simulation",
-      "acceptance"
+      "acceptance",
+      "red-team",
+      "adversarial",
+      "judge"
     ],
     "recall_when": [
       "before shipping non-trivial feature",
-      "choosing review depth"
+      "choosing review depth",
+      "high-stakes architecture or research review",
+      "adversarial red-team review"
     ],
     "related": [
       "pattern-context-economy"
@@ -109,5 +114,36 @@
     "status": "active",
     "pinned": true,
     "file": "knowledge/patterns/incremental-journaling.md"
+  },
+  {
+    "id": "pattern-task-grading-and-tooling",
+    "title": "Task Complexity Grading & Phase Tooling Check",
+    "domain": "core",
+    "stack": [
+      "agents",
+      "planning",
+      "qa"
+    ],
+    "tags": [
+      "grading",
+      "preflight",
+      "tooling",
+      "risk",
+      "rpg-ranks",
+      "planning"
+    ],
+    "recall_when": [
+      "sizing task complexity and risk",
+      "choosing pipeline depth or tools for a phase",
+      "before preflight on work or complex tasks"
+    ],
+    "related": [
+      "pattern-tiered-review-gates",
+      "pattern-context-economy"
+    ],
+    "level": "SHOULD",
+    "status": "active",
+    "pinned": true,
+    "file": "knowledge/patterns/task-grading-and-tooling.md"
   }
 ]

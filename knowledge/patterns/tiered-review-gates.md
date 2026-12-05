@@ -38,3 +38,9 @@ Do NOT run three agent personas in parallel on every iteration (burns tokens and
      - Walk the real happy path + 1–2 realistic failure/confusion paths from the user's perspective.
      - Report at most 3–5 concrete `must-fix` friction points (unclear UI/CLI output, dead ends, surprising defaults, missing feedback).
      - Developer fixes them -> run **Delta Check** only on those points, then deliver.
+
+### 5. Adversarial Red-Team + Judge (Tier 2, Ambiguous / High-Stakes Outputs)
+A single session is poor at judging its own work. Use this **once at Tier 2** for high-stakes architecture, research, or prose without deterministic tests (keep `code-review` `Standards` and `Spec` axes separate; use `Judge` only to filter Red-Team critic outputs):
+1. **Orthogonal Red-Team Critics (2–4)**: Spawn fresh-context critics with distinct lenses (e.g., assumptions/correctness, edge-cases/completeness, contradictions/hygiene). Cap each critic at **<= 5 concrete findings** with exact `file:line` citations or command outputs.
+2. **Judge Gate**: Pass critic reports to one fresh **Judge** pass to filter false positives and noise (spot-checking only disputed claims), returning actionable must-fix items for **1 Cycle + Delta** resolution.
+3. **Process over Lucky Guess**: Weight verification by *how* the answer was reached (primary sources, real tool checks), not just whether a final number looks plausible.
