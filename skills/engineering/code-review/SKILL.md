@@ -31,9 +31,17 @@ Look for the originating spec, in this order:
 3. A spec file under `docs/`, `specs/`, or `.scratch/` matching the branch name or feature.
 4. If nothing is found, ask the user where the spec is. If they say there isn't one, the **Spec** sub-agent will skip and report "no spec available".
 
-### 3. Identify the standards sources
+### 3. Identify the standards sources & build the review-time checklist
 
 Search the repo for every file that documents how code should be written. When `CODING_STANDARDS.md` or `CONTRIBUTING.md` exists, it must be on the list.
+
+Assemble the **review-time checklist** strictly from the actual `git diff` (not preflight) and scale by task grade (`C/B/A/S`):
+- **`C` (Micro)**: skip checklist assembly (Tier 1 linters/tests only).
+- **`B` (Standard)**: inline review checklist from `git diff --name-only` (`blocks/core.md` + matching stack block + `search-kb.py --compact`, `<= 8` items, no extra subagent).
+- **`A` (Complex)**: review-time assembled checklist from `git diff` + 1 lightweight critic pass (`flash`).
+- **`S` (High-Stakes)**: review-time assembled checklist from `git diff` + dedicated Checklist-Critic inside `Red-Team + Judge`.
+
+Combine repo standards + matched block(s) + relevant KB gotchas + the smell baseline below (skipping anything tooling enforces), then drive both the review and the **Delta** check against it.
 
 On top of whatever the repo documents, the Standards axis always carries the **smell baseline** below: a fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Two rules bind it:
 

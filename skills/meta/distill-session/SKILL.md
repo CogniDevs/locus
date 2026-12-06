@@ -11,6 +11,7 @@ Run incrementally upon completing major milestones, before merging a worktree, b
 When the user corrects the agent ("wrong approach", "don't do X", "we do Y instead", or points out a broken step):
 - **Preference / workflow rule**: update `memory/user-profile.md` or `memory/user-preferences.md` right away, replacing/removing any contradicted rule.
 - **Outdated skill or gotcha**: if an existing `SKILL.md` or `knowledge/` card was used and missed a step or edge case, **patch that file in place** rather than creating a duplicate; only create a new `knowledge/gotchas/<slug>.md` if no existing card covers it.
+- **Review checklist block**: when a recurring bug, edge case, or review miss is captured (not already enforced by linters/typecheckers), also patch the matching block in `skills/engineering/code-review/blocks/` (`core.md` or stack block) **in place** with a concise check item.
 
 ## Protocol
 1. **Process Inbox (Optional)**: If `inbox/` contains raw notes, distill durable insights into `knowledge/` (atomic cards) or `docs/` (long-form guides), then delete the processed note or move it to `archive/`.

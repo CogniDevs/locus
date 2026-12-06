@@ -24,6 +24,13 @@ PROFILE_BANDS: list[tuple[float, str, str, str]] = [
 ]
 HIGH_STAKES_BAND = ("S", "high_stakes", "High-Stakes / System-Wide")
 
+CHECKLIST_BY_RANK: dict[str, str] = {
+    "C": "Skip checklist assembly (Tier 1 linters/tests only)",
+    "B": "Inline review checklist from git diff (blocks/ + search-kb --compact, <= 8 items, no extra subagent)",
+    "A": "Review-time checklist from git diff + 1 lightweight critic pass (flash)",
+    "S": "Review-time checklist from git diff + dedicated Checklist-Critic inside Red-Team + Judge",
+}
+
 
 @dataclass(frozen=True)
 class Playbook:
@@ -160,6 +167,7 @@ def grade_task(
         "preflight": _dedup_join(preps),
         "tooling_check": _dedup_join(toolings),
         "gates": _dedup_join(gate_list),
+        "checklist": CHECKLIST_BY_RANK[rank],
         "execution_mode": execution_mode,
         "guardrail_applied": guardrail_applied,
     }
@@ -211,6 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Prep: {result['preflight']}")
     print(f"Tooling: {result['tooling_check']}")
     print(f"Gates: {result['gates']}")
+    print(f"Checklist: {result['checklist']}")
     return 0
 
 

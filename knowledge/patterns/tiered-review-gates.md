@@ -18,8 +18,9 @@ Separate creative/logical synthesis from strict compliance checking:
 1. **Pass 1 (Build)**: Generate code or prose freely, focusing on architecture, logic, and completeness.
 2. **Pass 2 (Gate)**: Audit the output in a clean pass against the relevant domain checklist (`code-review`, `humanizer`, `preflight`, or project style rules).
 
-### 3. Flat 1-Hop Routing & Token Guardrails
+### 3. Flat 1-Hop Routing, Dynamic Checklists & Token Guardrails
 - **Max 1 Hop**: Route directly from the task type to the specific checklist/skill. Never chain `router -> hub -> meta-skill -> sub-checklist`.
+- **Review-Time Dynamic Checklist (`C/B/A/S`)**: Do not assemble old-case checklists at `preflight`. Build them **at review time from `git diff`** (`blocks/core.md` + matching stack block(s) + `search-kb.py --compact`) scaled by grade: `C` skips assembly (Tier 1 linters/tests only); `B` runs inline (`<= 8` items, no extra subagent); `A` adds 1 lightweight critic pass (`flash`); `S` adds a dedicated Checklist-Critic inside `Red-Team + Judge`.
 - **Do Not Duplicate Tooling**: Never ask an LLM to check formatting, imports, types, or syntax already enforced by linters (`eslint`, `ruff`, `tsc`, `clippy`) or unit tests.
 - **1 Cycle + Delta Rule**: Run Tier 2 review once -> apply fixes -> re-verify **only** the modified hunks/findings (delta check), never the entire checklist from scratch.
 

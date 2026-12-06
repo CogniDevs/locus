@@ -741,6 +741,8 @@ class LocusScriptsTest(unittest.TestCase):
                                 seen_ranks.add(rk)
                                 grid.append((float(res["score"]), order[rk]))
         self.assertEqual(seen_ranks, {"C", "B", "A", "S"})
+        for s, r, n in ((1, 0, 0), (2, 1, 0), (2, 2, 1), (3, 3, 2)):
+            self.assertTrue(gt.grade_task(s, r, n)["checklist"])
         grid.sort(key=lambda item: item[0])
         for i in range(len(grid) - 1):
             self.assertLessEqual(grid[i][1], grid[i + 1][1], f"Inversion at {grid[i]} vs {grid[i + 1]}")
