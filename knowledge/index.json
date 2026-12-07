@@ -145,5 +145,178 @@
     "status": "active",
     "pinned": true,
     "file": "knowledge/patterns/task-grading-and-tooling.md"
+  },
+  {
+    "id": "pattern-untrusted-input-and-claim-discipline",
+    "title": "Untrusted-Input Barrier & Claim-Before-Work",
+    "domain": "core",
+    "stack": [
+      "agents",
+      "github",
+      "security"
+    ],
+    "tags": [
+      "agents",
+      "safety",
+      "prompt-injection",
+      "coordination",
+      "claims"
+    ],
+    "recall_when": [
+      "processing GitHub issues, PR comments, or CI logs with agents",
+      "starting work in a shared repository or issue tracker"
+    ],
+    "related": [
+      "pattern-model-cascade-and-write-gate",
+      "pattern-tiered-review-gates"
+    ],
+    "level": "MUST",
+    "status": "active",
+    "pinned": false,
+    "file": "knowledge/patterns/untrusted-input-and-claim-discipline.md"
+  },
+  {
+    "id": "pattern-model-cascade-and-write-gate",
+    "title": "Model Cascade, Human-Attention State Machine & Write-Gate",
+    "domain": "core",
+    "stack": [
+      "agents",
+      "ci",
+      "git"
+    ],
+    "tags": [
+      "agents",
+      "orchestration",
+      "model-cascade",
+      "write-gate",
+      "workflow"
+    ],
+    "recall_when": [
+      "designing multi-agent or autonomous repo workflows",
+      "optimizing agent escalations and PR review gates"
+    ],
+    "related": [
+      "pattern-untrusted-input-and-claim-discipline",
+      "pattern-tiered-review-gates",
+      "pattern-task-grading-and-tooling"
+    ],
+    "level": "SHOULD",
+    "status": "active",
+    "pinned": false,
+    "file": "knowledge/patterns/model-cascade-and-write-gate.md"
+  },
+  {
+    "id": "pattern-invariant-and-mutation-testing",
+    "title": "Invariant, Hostile-Input & Mutation Testing",
+    "domain": "engineering",
+    "stack": [
+      "testing",
+      "qa"
+    ],
+    "tags": [
+      "testing",
+      "mutation-testing",
+      "hostile-input",
+      "invariants",
+      "quality"
+    ],
+    "recall_when": [
+      "writing or auditing unit and parser tests",
+      "fixing crashes or panics in parsers"
+    ],
+    "related": [
+      "pattern-tiered-review-gates"
+    ],
+    "level": "SHOULD",
+    "status": "active",
+    "pinned": false,
+    "file": "knowledge/patterns/invariant-and-mutation-testing.md"
+  },
+  {
+    "id": "pattern-clean-room-and-ui-design-lint",
+    "title": "Clean-Room Isolation & UI Design Lint",
+    "domain": "engineering",
+    "stack": [
+      "ui",
+      "architecture",
+      "linting"
+    ],
+    "tags": [
+      "clean-room",
+      "ui",
+      "linting",
+      "architecture",
+      "licensing"
+    ],
+    "recall_when": [
+      "building clean-room reimplementations from a reference product",
+      "enforcing UI design tokens and banning magic layout literals"
+    ],
+    "related": [
+      "pattern-invariant-and-mutation-testing"
+    ],
+    "level": "SHOULD",
+    "status": "active",
+    "pinned": false,
+    "file": "knowledge/patterns/clean-room-and-ui-design-lint.md"
+  },
+  {
+    "id": "pattern-shipped-process-and-time-safety",
+    "title": "Shipped Process Safety, Time Math & Guard Hygiene",
+    "domain": "engineering",
+    "stack": [
+      "security",
+      "windows",
+      "installers",
+      "rust"
+    ],
+    "tags": [
+      "security",
+      "windows",
+      "installers",
+      "processes",
+      "time",
+      "guards"
+    ],
+    "recall_when": [
+      "spawning subprocesses or writing installer custom actions",
+      "working with dates/UTC or reviewing defensive code guards"
+    ],
+    "related": [
+      "pattern-tiered-review-gates"
+    ],
+    "level": "MUST",
+    "status": "active",
+    "pinned": false,
+    "file": "knowledge/patterns/shipped-process-and-time-safety.md"
+  },
+  {
+    "id": "pattern-accessibility-and-ui-invariants",
+    "title": "Accessibility & UI Invariants (WCAG 2.2 AA)",
+    "domain": "engineering",
+    "stack": [
+      "ui",
+      "a11y",
+      "frontend"
+    ],
+    "tags": [
+      "accessibility",
+      "ui",
+      "a11y",
+      "keyboard",
+      "contrast",
+      "wcag"
+    ],
+    "recall_when": [
+      "building or reviewing UI components, dialogs, menus, or custom canvases",
+      "auditing keyboard navigation, focus management, or color contrast"
+    ],
+    "related": [
+      "pattern-clean-room-and-ui-design-lint"
+    ],
+    "level": "SHOULD",
+    "status": "active",
+    "pinned": false,
+    "file": "knowledge/patterns/accessibility-and-ui-invariants.md"
   }
 ]
