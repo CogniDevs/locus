@@ -22,3 +22,4 @@ description: Engineering guidelines for Git commit discipline, atomic commits, a
 ## Collision Avoidance & PR Separation
 - **Claim before work**: Search open/closed issues, PRs, and recent target-branch commits before implementing (and again right before opening a PR) to avoid duplicating active work.
 - **Separate moves from behavior**: Keep pure file moves/refactors in a separate commit or PR from behavior changes so each can be reviewed cleanly.
+- **No agent attribution**: Do not add AI/agent attribution trailers (such as agent `Co-authored-by`) unless explicitly requested.

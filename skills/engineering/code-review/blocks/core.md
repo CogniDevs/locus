@@ -12,7 +12,7 @@ Always-on checklist for any code change. Skip anything already enforced by the r
 - [ ] Untrusted inputs are validated/sanitized at boundaries (no SQL, command, path-traversal, or XSS injection).
 - [ ] Shipped code and installers do not invoke script hosts (`powershell`, `cmd /c`, `sh -c`, `mshta`, `rundll32`) — use native APIs or direct argv execution.
 - [ ] Authn/authz checks are enforced on every protected action or endpoint.
-- [ ] No secrets, tokens, credentials, PII, or debug `console.log`/print statements in code, logs, or error responses.
+- [ ] No secrets, tokens, credentials, PII, or debug `console.log`/print statements in code, logs, error responses, or committed files.
 
 ## 3. Design & Maintainability
 - [ ] No duplicated logic across hunks or files; shared helpers are cohesive and single-purpose.

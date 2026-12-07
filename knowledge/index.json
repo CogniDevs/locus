@@ -160,7 +160,8 @@
       "safety",
       "prompt-injection",
       "coordination",
-      "claims"
+      "claims",
+      "github"
     ],
     "recall_when": [
       "processing GitHub issues, PR comments, or CI logs with agents",

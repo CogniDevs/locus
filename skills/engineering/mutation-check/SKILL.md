@@ -18,7 +18,7 @@ Verify that tests actually catch bugs rather than merely executing lines.
 2. Run the existing test suite first and confirm 100% pass.
 
 ### 2. Inject Deliberate Faults (Mutants)
-Apply 5-15 small, realistic single-line mutations one at a time (or via a `mutation_check` script):
+Apply 5-15 small, realistic single-line mutations one at a time (manually, or via a project-local mutation script if present):
 - Flip comparison operators (`<` <-> `<=`, `==` <-> `!=`, `&&` <-> `||`).
 - Invert boundary guards or early returns.
 - Drop a required validation check, digest check, or error propagation.

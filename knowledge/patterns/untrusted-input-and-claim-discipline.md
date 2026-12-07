@@ -1,7 +1,7 @@
 # Pattern: Untrusted-Input Barrier & Claim-Before-Work
 
 - **Level**: `[MUST / STANDARD]`
-- **Tags**: `agents`, `safety`, `prompt-injection`, `coordination`, `github`
+- **Tags**: `agents`, `safety`, `prompt-injection`, `coordination`, `claims`, `github`
 
 ## Problem
 Coding agents interacting with external issue trackers, pull requests, CI logs, and web pages face two recurring failure modes:
