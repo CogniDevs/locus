@@ -3,6 +3,9 @@
 [MUST] Context window is a finite attention budget: every unused schema, verbose dump, or stale rule degrades reasoning quality.
 
 ## Principles
+
+Apply the [context budget](../../docs/context-hooks.md) before considering any role below. Prefer one agent and scoped scripts.
+
 1. **Zero-Schema CLI > Heavy MCP Schemas**: Prefer concise CLI tools (`search-kb.py --compact`, `git`, `gh`) over loading dozens of large MCP tool definitions when a 1-line command suffices.
 2. **3-Step Retrieval (`Index -> Timeline -> Details`)**:
    - Step 1: `python scripts/search-kb.py "<keywords>" --compact` (~minimal tokens).

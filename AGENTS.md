@@ -67,9 +67,9 @@ The agent handling the current task leads it. Any supported client can take over
 ---
 
 ## Fast Intent & Subagent Routing
-Use one agent by default. Delegate a bounded task when parallel work or an independent check justifies the extra context. The roles below describe work that the current agent can perform.
-- **Multi-file codebase survey / static research** -> read-only `research` subagent or `search-kb.py` first.
-- **Live web UI / localhost preview / black-box UX check** -> `browser` subagent (never probe UI via `curl` unless CLI is requested).
+Use one agent by default. On Locus watch batch calls, limit output and avoid delegation. On brake notify the user and pause expensive loops at a safe checkpoint. Check observed rates via scripts/locus-usage.py. Follow [context hooks](docs/context-hooks.md) before delegation and at major checkpoints. Below 40% work normally. At 40% limit outputs. At 60% suggest compaction before major work only, at 75% strongly recommend it, at 85% save a handoff and pause heavy work. Check delegation costs at every level. Never use remaining weekly quota as the trigger. Require 25% workload savings and one isolated worker at most. Unknown scope means solo. Optional local models require low risk, deterministic validation and 50% savings including rework.
+- **Multi-file codebase survey / static research** -> search-kb.py first, research role in current chat.
+- **Live web UI / localhost preview / black-box UX check** -> `browser` role in current chat (never probe UI via `curl` unless CLI is requested).
 - **Trivial / Micro edit (1–2 files, Risk <= 1, Novelty <= 1, Ambiguity <= 1)** -> edit directly -> `Tier 0/1` check (skip `grade-task.py` and `preflight`).
 - **Non-trivial feature / multi-file change** -> grade task (`C`/`B`/`A`/`S` via `scripts/grade-task.py` in Locus or rubric in `preflight`) -> [`skills/engineering/preflight/SKILL.md`](./skills/engineering/preflight/SKILL.md) -> `Developer` -> `Tester` -> `User-Simulator` (if UX/CLI changes).
 - **High-stakes architecture / research / prose review (no deterministic tests)** -> `Adversarial Red-Team + Judge` in [`knowledge/patterns/tiered-review-gates.md`](./knowledge/patterns/tiered-review-gates.md) (Tier 2, 1 cycle + delta).
