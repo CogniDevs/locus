@@ -54,6 +54,9 @@ description: <Single-line <= 200 chars: what it does + "Use when ...">
 1. <Concrete step>
 2. <Concrete step>
 
+## Acceptance checks
+- <Expected observable result, verification method and what to report if blocked>
+
 ## Guardrails
 - <Hard constraint or verification check>
 ```
@@ -66,4 +69,5 @@ Before finishing:
 - Confirm `name` and single-line `description` (`<= 200` chars) are present.
 - Confirm `SKILL.md` is `<= 250` non-empty lines with zero emojis.
 - Run `python scripts/audit-kb.py --strict` if authoring inside a Locus repo.
+- For behavior changes, optionally compare one rule at a time using [agent evaluations](../../../evals/README.md) when available. For standalone installs, replay the same example in fresh chats and verify the output against the same checks.
 - **Skill Decay & Pruning**: Periodically review older skills and remove obsolete model-workaround instructions when newer models no longer need them; never remove safety, `preflight`, or review gates without explicit user confirmation.
