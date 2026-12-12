@@ -72,6 +72,15 @@ def records(path, client):
             continue
 
 
+def session_meta(path):
+    try:
+        with path.open("rb") as stream:
+            row = json.loads(stream.readline(65536))
+            return row.get("payload", {}) if isinstance(row, dict) else {}
+    except (ValueError, TypeError, OSError):
+        return {}
+
+
 def sources(client, data, now):
     if client == "opencode" and data.get("id"):
         yield data["session_id"], bool(data.get("worker")), [data]
@@ -94,19 +103,27 @@ def sources(client, data, now):
         home = path.parents[3]
         if home.name != "sessions":
             return
+        parent_cwd = data.get("cwd") or session_meta(path).get("cwd")
         dates = {datetime.fromtimestamp(now-d).strftime("%Y/%m/%d") for d in (0, 900)}
         for day in dates:
             for child in sorted((home/day).glob("rollout-*.jsonl"), reverse=True)[:24]:
                 if child == path or child.stat().st_mtime < now-900:
                     continue
+                meta = session_meta(child)
+                src = meta.get("source")
+                sub = src.get("subagent") if isinstance(src, dict) else None
+                if not isinstance(sub, dict):
+                    continue
+                spawn = sub.get("thread_spawn")
+                is_spawn = isinstance(spawn, dict) and spawn.get("parent_thread_id") == parent
+                is_guardian = sub.get("other") == "guardian" and parent_cwd and meta.get("cwd") == parent_cwd
+                if not (is_spawn or is_guardian):
+                    continue
                 try:
-                    with child.open("rb") as stream:
-                        meta = json.loads(stream.readline(65536))["payload"]
-                    if meta["source"]["subagent"]["thread_spawn"]["parent_thread_id"] == parent:
-                        start = stamp(meta["timestamp"])
-                        yield str(child), True, (r for r in records(child, client)
-                                                 if r.get("timestamp") and stamp(r["timestamp"]) >= start)
-                except (ValueError, KeyError, TypeError, OSError):
+                    start = stamp(meta["timestamp"])
+                    yield str(child), True, (r for r in records(child, client)
+                                             if r.get("timestamp") and stamp(r["timestamp"]) >= start)
+                except (ValueError, KeyError, TypeError):
                     continue
 
 
