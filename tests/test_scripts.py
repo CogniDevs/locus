@@ -630,6 +630,19 @@ class LocusScriptsTest(unittest.TestCase):
                 ]),
                 encoding="utf-8",
             )
+            original = xt.read_text(encoding="utf-8").splitlines()
+            reads = json.dumps({"type": "response_item", "payload": {"type": "function_call", "name": "read_file"}})
+            xt.write_text("\n".join([original[0]] + [reads] * 5), encoding="utf-8")
+            self.assertIsNone(hook_stop.process_session_stop(
+                {"session_id": "readonly", "transcript_path": str(xt),
+                 "last_assistant_message": "Read-only review. " * 20},
+                root=tmp_root, client="codex",
+            ))
+            patch = "*** Begin Patch\n*** Update File: /work/alpha/router.py\n*** End Patch"
+            edit = json.dumps({"type": "response_item", "payload": {
+                "type": "custom_tool_call", "name": "apply_patch", "input": patch,
+            }})
+            xt.write_text("\n".join([original[0], edit]), encoding="utf-8")
             xdraft = hook_stop.process_session_stop(
                 {"hook_event_name": "Stop", "session_id": "cdx998877", "model": "gpt-5", "cwd": "/work/alpha", "transcript_path": str(xt)},
                 root=tmp_root,

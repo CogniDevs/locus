@@ -32,7 +32,7 @@ Locus separates knowledge into isolated layers (*Method of Loci*) instead of loa
 - **Timeline (`journal/`)**: Daily summaries (`YYYY-MM/YYYY-MM-DD.md`) and monthly rollups (`SUMMARY.md`), queried with `--timeline`.
 - **Memory (`memory/`)**: Your profile, working preferences, and active focus, populated via `/onboard` and updated on corrections (`Lesson Pass`).
 - **Playbooks (`skills/`)**: Reusable workflows (`onboard`, `distill-session`, `skill-craft`, `preflight`, `code-review`, `diagnosing-bugs`, `git-discipline`, `release-notes`, `research`, `humanizer`, `readme-craft`) loaded on demand (see [docs/on-demand-skills.md](./docs/on-demand-skills.md) for per-harness scoping).
-- **[Agent evaluations](./evals/README.md)**: Compare changes to instructions or skills across clients with five optional manual cases.
+- **[Agent evaluations](./evals/README.md)**: Compare changes to instructions or skills across clients with 12 manual cases and an optional Python comparison tool.
 - **Entry Route (`AGENTS.md` + shims)**: Keeps boot context compact (`<= 200` lines) and routes lookups through `scripts/search-kb.py`.
 
 ---

@@ -82,6 +82,22 @@ def _record_tool_use(
     edited_files: list[str],
     seen_files: set[str],
 ) -> None:
+    if name == "apply_patch":
+        patch = args.get("patch", args.get("input", "")) if isinstance(args, dict) else args
+        if isinstance(patch, str) and patch.lstrip().startswith("{"):
+            try:
+                patch = json.loads(patch)
+            except json.JSONDecodeError:
+                return
+            if isinstance(patch, dict):
+                patch = patch.get("patch", patch.get("input", ""))
+        if isinstance(patch, str) and patch.startswith("*** Begin Patch"):
+            for path in re.findall(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", patch, re.M):
+                path = path.strip()
+                if path and path not in seen_files:
+                    seen_files.add(path)
+                    edited_files.append(path)
+        return
     if isinstance(args, str):
         try:
             args = json.loads(args)
@@ -202,11 +218,11 @@ def _parse_transcript(transcript_path: Path) -> dict[str, Any]:
         # 4. Codex response_item / function_call
         if step_type == "response_item" and isinstance(step.get("payload"), dict):
             pld = step["payload"]
-            if pld.get("type") == "function_call":
+            if pld.get("type") in {"function_call", "custom_tool_call"}:
                 tool_step_count += 1
                 _record_tool_use(
                     str(pld.get("name", "")),
-                    pld.get("arguments") or {},
+                    pld.get("arguments") or pld.get("input") or {},
                     edited_files,
                     seen_files,
                 )
@@ -287,10 +303,8 @@ def process_session_stop(
 
     is_substantive = (
         len(stats["edited_files"]) >= 1
-        or stats["tool_step_count"] >= 4
         or len(stats["error_steps"]) >= 1
         or has_walkthrough
-        or (target_client != "antigravity" and len(last_msg) >= 120)
     )
     if not is_substantive:
         return None

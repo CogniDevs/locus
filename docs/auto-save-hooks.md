@@ -90,7 +90,7 @@ For zero-overhead automatic context injection on session start and silent draft 
 ```
 
 - `hook-session-start.py` dynamically matches `workspacePaths`/`cwd` against `hubs/*.md` and `knowledge/index.json` domains and injects a compact ~80-token table of contents once per session.
-- `hook-session-stop.py` silently writes/updates a draft in `inbox/YYYY-MM-DD-session-<id>.md` only when the session modified files, hit errors, created `walkthrough.md`, or ran `>= 4` tool steps, returning `{}` with zero extra tokens.
+- `hook-session-stop.py` silently writes/updates a draft in `inbox/YYYY-MM-DD-session-<id>.md` only when the session recorded file edits or errors, or produced a walkthrough or implementation plan, returning `{}` with zero extra tokens.
 
 ## Codex / OpenCode / Cursor / Antigravity
 - Run `python scripts/connect.py --target all --apply` to attach `Locus` to Gemini/Antigravity, Claude Code, Codex, and OpenCode.

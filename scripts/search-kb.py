@@ -124,8 +124,8 @@ def _bm25_rank(docs: list[SearchDoc], terms: list[str], k1: float = 1.5, b: floa
 
 def _read_head(path: Path, max_lines: int = 120) -> str:
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[:max_lines]
-        return "\n".join(lines)
+        with path.open(encoding="utf-8", errors="replace") as stream:
+            return "".join(stream.readline() for _ in range(max_lines)).rstrip("\n")
     except OSError:
         return ""
 
@@ -219,7 +219,7 @@ def collect_docs(repo_root: Path = REPO_ROOT) -> list[SearchDoc]:
         title = match.group(1) if match else clean
         rel_link = match.group(2) if match else ""
         doc_path = (index_path.parent / rel_link).resolve() if rel_link else None
-        body_text = _read_head(doc_path, max_lines=40) if doc_path and doc_path.is_file() else ""
+        body_text = _read_head(doc_path, max_lines=200) if doc_path and doc_path.is_file() else ""
         compact_target = f"docs/{rel_link.removeprefix('./')}" if rel_link else "docs/INDEX.md"
         docs.append(
             SearchDoc(
@@ -307,7 +307,16 @@ def collect_inbox(repo_root: Path = REPO_ROOT) -> list[SearchDoc]:
             continue
         head = _read_head(md_file, max_lines=40)
         rel = md_file.relative_to(repo_root).as_posix()
-        title = next((l.lstrip("# ").strip() for l in head.splitlines() if l.startswith("#")), md_file.name)
+        lines = head.splitlines()
+        title = next((line.lstrip("# ").strip() for line in lines if line.startswith("#")), md_file.name)
+        if "-session-" in md_file.stem and lines and lines[0].startswith("# Session Draft: "):
+            # Exclude generated metadata and the standard footer from search.
+            footer = ["## Next", "- Review during `/distill-session` and promote durable insights to `knowledge/` or `journal/`, then remove this draft."]
+            if lines[-2:] == footer:
+                lines = lines[:-2]
+            metadata = ("- **Conversation**:", "- **Context**:", "- **Tool steps**:")
+            head = "\n".join(line for line in lines[1:] if not line.startswith(metadata))
+            head = head.replace("- **Initial request**: ", "", 1)
         docs.append(
             SearchDoc(
                 scope="inbox",
@@ -484,7 +493,7 @@ def main() -> int:
     parser.add_argument("--compact", action="store_true", help="Output 1-line compact index (minimal token cost)")
     parser.add_argument("--timeline", default="", help="Show chronological journal neighbors around a YYYY-MM-DD date or path")
     parser.add_argument("--window", type=int, default=3, help="Number of neighbor days on each side for --timeline (default: 3)")
-    parser.add_argument("--budget", type=int, default=0, help="Optional max output character budget (0 = unlimited)")
+    parser.add_argument("--budget", type=int, default=0, help="Max search text characters including newlines (0 = unlimited, excludes JSON and timeline)")
     parser.add_argument("--with-related", action="store_true", help="Include 1-hop related knowledge cards for top hits")
     parser.add_argument("--all-journal", action="store_true", help="Scan all daily journal files (default caps daily logs at 180 + all SUMMARY.md)")
     parser.add_argument("--root", default=str(REPO_ROOT), help="Locus root directory (default: repository root)")
@@ -520,7 +529,13 @@ def main() -> int:
         if not fn:
             print(f"Unknown scope: {scope}", file=sys.stderr)
             return 1
-        ranked = _bm25_rank(fn(), terms)[: args.limit]
+        ranked = _bm25_rank(fn(), terms)
+        if scope == "skills":
+            # Route a full skill name before broader matches. Preserve BM25
+            # scores and the relative order of all other results.
+            name = args.query.strip().casefold()
+            ranked.sort(key=lambda item: (item[1].raw or {}).get("name", "").casefold() != name)
+        ranked = ranked[: args.limit]
         if ranked:
             results_by_scope[scope] = ranked
 
@@ -563,38 +578,37 @@ def main() -> int:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
 
+    # Keep each result intact, including multiline snippets. Charge the
+    # section header with its first result so a tiny budget leaves no orphan.
+    remaining = args.budget if args.budget > 0 else None
+
+    def emit(text: str) -> bool:
+        nonlocal remaining
+        if remaining is not None:
+            if len(text) + 1 > remaining:
+                for marker in ("- ... (truncated by --budget)", "..."):
+                    if len(marker) + 1 <= remaining:
+                        print(marker)
+                        break
+                return False
+            remaining -= len(text) + 1
+        print(text)
+        return True
+
     if not results_by_scope:
-        print(f"No matches in Locus for: {' '.join(terms)}")
+        emit(f"No matches in Locus for: {' '.join(terms)}")
         return 0
 
-    out_chunks: list[str] = []
-    used_chars = 0
-    budget_exhausted = False
     for scope, items in results_by_scope.items():
-        if budget_exhausted:
-            break
-        header = f"## {scope} ({len(items)})"
-        if args.budget > 0 and used_chars + len(header) + 2 > args.budget:
-            break
-        section_lines = [header]
-        used_chars += len(header) + 1
+        header = f"## {scope} ({len(items)})\n"
         for score, doc in items:
             body = doc.compact_text if (args.compact and doc.compact_text) else doc.render_text
-            line = f"{body} [score:{score:.2f}]"
-            if args.budget > 0 and used_chars + len(line) + 2 > args.budget:
-                section_lines.append("- ... (truncated by --budget)")
-                budget_exhausted = True
-                break
-            section_lines.append(line)
-            used_chars += len(line) + 1
-        out_chunks.append("\n".join(section_lines))
+            if not emit(f"{header}{body} [score:{score:.2f}]"):
+                return 0
+            header = ""
 
-    if related_lines and not budget_exhausted:
-        rel_block = "\n".join(["## related (1-hop)", *related_lines])
-        if args.budget <= 0 or used_chars + len(rel_block) <= args.budget:
-            out_chunks.append(rel_block)
-
-    print("\n".join(out_chunks))
+    if related_lines:
+        emit("\n".join(["## related (1-hop)", *related_lines]))
     return 0
 
 

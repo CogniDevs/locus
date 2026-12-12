@@ -5,7 +5,7 @@ Inspired by gortex's audit_agent_config, Karpathy's LLM Wiki Lint, and A-MEM/Sle
    prefixes, unique id/file, existing files on disk, valid related/superseded_by refs, and zero orphan .md cards.
 2. Validates thin instruction shims (CLAUDE.md, GEMINI.md, .cursorrules).
 3. Validates relative markdown links (`./...`, `../...`) in AGENTS.md, README.md,
-   docs/INDEX.md, inbox/README.md, archive/README.md, hubs/*.md, and knowledge/{cards,gotchas,patterns}/*.md.
+   docs, skills, evals (except local reports), memory, examples, inbox/archive READMEs, hubs, and knowledge.
 4. Optional --lint / --strict checks: AGENTS.md line budget (<= 200), docs/INDEX.md parity,
    stale inbox notes (> 14 days), and superseded entries missing superseded_by.
 """
@@ -92,6 +92,11 @@ def audit_index(repo_root: Path) -> tuple[int, list[str], list[str]]:
             errors.append(
                 f"knowledge/index.json ({entry_label}): 'file' must start with one of "
                 f"{ALLOWED_KNOWLEDGE_PREFIXES}, got '{rel_file}'"
+            )
+
+        if not norm_file.endswith(".md") or any(part in ("", ".", "..") for part in norm_file.split("/")):
+            errors.append(
+                f"knowledge/index.json ({entry_label}): 'file' must be a canonical Markdown path, got '{rel_file}'"
             )
 
         if norm_file in seen_files:
@@ -195,6 +200,10 @@ def audit_index(repo_root: Path) -> tuple[int, list[str], list[str]]:
 def audit_instruction_shims(repo_root: Path) -> tuple[int, list[str]]:
     """Validate thin instruction shims point to AGENTS.md and stay within line budget."""
     errors: list[str] = []
+    source = repo_root / "AGENTS.md"
+    if not source.is_file() or not source.read_text(encoding="utf-8-sig").strip():
+        errors.append("AGENTS.md: missing or empty instruction source")
+
     for filename, requires_at_mention in SHIM_SPECS:
         shim_path = repo_root / filename
         if not shim_path.is_file():
@@ -207,10 +216,13 @@ def audit_instruction_shims(repo_root: Path) -> tuple[int, list[str]]:
             errors.append(
                 f"{filename}: {len(non_empty)} non-empty lines exceeds limit of {SHIM_MAX_NONEMPTY_LINES}"
             )
-        if "AGENTS.md" not in content:
+        # Ignore example imports and comments, and match the complete target.
+        active = re.sub(r"<!--.*?(?:-->|\Z)|~~~.*?(?:~~~|\Z)", "", content, flags=re.DOTALL)
+        if requires_at_mention:
+            if not re.search(r"(?<!\S)@(?:\./)?AGENTS\.md(?=\s|$)", _strip_fences(active)):
+                errors.append(f"{filename}: must include an active '@AGENTS.md' import")
+        elif not re.search(r"\bAGENTS\.md\b(?![./\\-]\w)", active):
             errors.append(f"{filename}: must reference 'AGENTS.md'")
-        if requires_at_mention and "@AGENTS.md" not in content:
-            errors.append(f"{filename}: must include '@AGENTS.md'")
 
     return len(SHIM_SPECS), errors
 
@@ -220,7 +232,7 @@ def _strip_fences(text: str) -> str:
 
 
 def audit_markdown_links(repo_root: Path) -> tuple[int, int, list[str]]:
-    """Validate relative markdown links in root docs, inbox/archive READMEs, hubs/*.md, and knowledge/*.md."""
+    """Validate relative links in shared Markdown, excluding local evaluation reports."""
     targets: list[Path] = []
     for rel_doc in ("AGENTS.md", "README.md", "README.ru.md", "docs/INDEX.md", "inbox/README.md", "archive/README.md"):
         doc_path = repo_root / rel_doc
@@ -241,6 +253,11 @@ def audit_markdown_links(repo_root: Path) -> tuple[int, int, list[str]]:
         extra_dir = repo_root / extra_dir_name
         if extra_dir.is_dir():
             targets.extend(sorted(extra_dir.rglob("*.md")))
+
+    evals_dir = repo_root / "evals"
+    if evals_dir.is_dir():
+        reports = evals_dir / "reports"
+        targets.extend(path for path in sorted(evals_dir.rglob("*.md")) if reports not in path.parents)
 
     journal_readme = repo_root / "journal" / "README.md"
     if journal_readme.is_file():

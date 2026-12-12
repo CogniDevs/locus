@@ -7,7 +7,7 @@ External projects are opened directly in their own repositories and reference `L
 ---
 
 ## Context & Instruction Budget (STRICT)
-1. **Lazy Loading & Context Hygiene**: Do NOT scan directories or hubs upfront, and avoid open-ended repo exploration when target files are known. Load only the specific file required for the active task, and run `distill-session` / `auto-log.py` before a manual `/compact` or session reset.
+1. **Lazy Loading & Context Hygiene**: Do NOT scan directories or hubs upfront, and avoid open-ended repo exploration when target files are known. Load only the specific file required for the active task.
 2. **Project Separation & One-Way Visibility**:
    - External projects MUST remain completely unaware of `Locus` and local filesystem paths. Never add references to `Locus` or personal paths inside external project repositories (`AGENTS.md`, `README.md`, skills).
    - `Locus` tracks projects via `hubs/`, `knowledge/`, and `journal/` — never the reverse.
@@ -43,8 +43,8 @@ External projects are opened directly in their own repositories and reference `L
 | Chronological context around a date | Run `python scripts/search-kb.py --timeline YYYY-MM-DD` |
 | Before researching a recurring issue or pattern | Run `python scripts/search-kb.py "<keywords>" --scope knowledge --compact` first |
 | Checking personal style or active focus | [`memory/user-preferences.md`](./memory/user-preferences.md), [`memory/user-profile.md`](./memory/user-profile.md), [`memory/active-focus.md`](./memory/active-focus.md) |
-| Session milestone, user correction, or capturing knowledge | [`skills/meta/distill-session/SKILL.md`](./skills/meta/distill-session/SKILL.md) |
-| Processing raw notes or unindexed drafts | [`inbox/README.md`](./inbox/README.md) (on request or `/distill-session`) |
+| Saving a lesson, milestone or knowledge | [`skills/meta/distill-session/SKILL.md`](./skills/meta/distill-session/SKILL.md) |
+| Processing raw notes or unindexed drafts | [`inbox/README.md`](./inbox/README.md) (on request) |
 | Reading long-form guides | [`docs/INDEX.md`](./docs/INDEX.md) |
 | Checking retired decisions | [`archive/README.md`](./archive/README.md) (explicit historical request only) |
 
@@ -52,12 +52,14 @@ External projects are opened directly in their own repositories and reference `L
 
 ## Harness Adaptation
 
+The agent handling the current task leads it. Any supported client can take over using shared instructions and task context. Core workflows work with one client. Other clients, local models and subagents are optional.
+
 | Harness | Config | Strategy |
 | :--- | :--- | :--- |
 | **Antigravity** | `GEMINI.md` -> `AGENTS.md` | Subagents (`research`, `browser`), `/compact` |
 | **Claude Code** | `CLAUDE.md` (`@AGENTS.md`) | Direct bash, `/compact`, native `AGENTS.md` support |
 | **Cursor** | `.cursorrules` -> `AGENTS.md` | Target indexing via `@Files`, Composer multi-file diffs |
-| **Codex / CLI** | `AGENTS.md` | CLI mode; Distill-and-Reset cycle via [`memory/active-focus.md`](./memory/active-focus.md) |
+| **Codex / CLI** | `AGENTS.md` | CLI mode; resume from [`memory/active-focus.md`](./memory/active-focus.md) |
 | **Gemini CLI** | `GEMINI.md` / `AGENTS.md` | `.agents/skills/`, `.gemini/settings.json` (`gemini skills/mcp disable`) |
 
 > **Thin-Shim Contract**: `CLAUDE.md`, `GEMINI.md`, and `.cursorrules` MUST stay pointer-only (`<= 8` non-empty lines, referencing `AGENTS.md`). Edit rules exclusively in `AGENTS.md`.
@@ -65,10 +67,10 @@ External projects are opened directly in their own repositories and reference `L
 ---
 
 ## Fast Intent & Subagent Routing
-Pick the execution path deterministically without extra planning turns:
+Use one agent by default. Delegate a bounded task when parallel work or an independent check justifies the extra context. The roles below describe work that the current agent can perform.
 - **Multi-file codebase survey / static research** -> read-only `research` subagent or `search-kb.py` first.
 - **Live web UI / localhost preview / black-box UX check** -> `browser` subagent (never probe UI via `curl` unless CLI is requested).
 - **Trivial / Micro edit (1–2 files, Risk <= 1, Novelty <= 1, Ambiguity <= 1)** -> edit directly -> `Tier 0/1` check (skip `grade-task.py` and `preflight`).
 - **Non-trivial feature / multi-file change** -> grade task (`C`/`B`/`A`/`S` via `scripts/grade-task.py` in Locus or rubric in `preflight`) -> [`skills/engineering/preflight/SKILL.md`](./skills/engineering/preflight/SKILL.md) -> `Developer` -> `Tester` -> `User-Simulator` (if UX/CLI changes).
 - **High-stakes architecture / research / prose review (no deterministic tests)** -> `Adversarial Red-Team + Judge` in [`knowledge/patterns/tiered-review-gates.md`](./knowledge/patterns/tiered-review-gates.md) (Tier 2, 1 cycle + delta).
-- **User correction or broken recipe** -> `Lesson Pass` in [`skills/meta/distill-session/SKILL.md`](./skills/meta/distill-session/SKILL.md) (patch used `SKILL.md` / `knowledge/` in place or update `memory/`).
+- **Memory writes** require a save request or an enabled automation within its configured scope. Corrections, milestones and context resets alone do not authorize writes. Apply corrections now and offer to save reusable lessons. Respect requests to keep changes in chat.
