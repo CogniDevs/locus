@@ -48,3 +48,6 @@ Fix tier-1 patterns on first sight; fix weaker patterns when they cluster in the
    - **RU**: *ключевой, важно отметить, играет роль, является, позволяет, в разы, невероятно, настоящий прорыв, на самом деле* (as filler).
 8. **Unnamed Authorities & Chat Leftovers**: *"Experts say"*, *"Great question!"*, *"Hope this helps!"*, *"If you'd like, I can..."*.
 9. **Formatting by Rule**: Unnecessary bold labels on every bullet, decorative emojis, or forced lists where a 2-sentence paragraph is clearer.
+10. **Pompous Naming & Artificial Labels**: Strip unprompted brand suffixes (*"X Studio"*, *"Next-Gen Engine"*) or inflated nouns (*"testbed/стенд"*) for a plain prototype or script — name what it actually is.
+11. **Choppy Telegraph Rhythm**: Do not replace long AI paragraphs with chains of 3+ uniform short sentences (6–10 words each). Vary sentence length and join related clauses naturally.
+12. **Logic & Causality Tells**: Keep claims strictly bound to evidence. Passing a check only proves what that check measures — never extrapolate execution success into accuracy, correctness, or root-cause proof.
