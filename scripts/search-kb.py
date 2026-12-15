@@ -272,12 +272,10 @@ def _extract_frontmatter_description(head: str) -> str:
     return ""
 
 
-def collect_skills(repo_root: Path = REPO_ROOT) -> list[SearchDoc]:
+def collect_skills(repo_root: Path = REPO_ROOT, local=()) -> list[SearchDoc]:
     skills_dir = repo_root / "skills"
-    if not skills_dir.is_dir():
-        return []
     docs: list[SearchDoc] = []
-    for skill_file in sorted(skills_dir.rglob("SKILL.md")):
+    for skill_file in [*sorted(skills_dir.rglob("SKILL.md")), *local]:
         head = _read_head(skill_file, max_lines=250)
         rel = skill_file.relative_to(repo_root).as_posix()
         name_match = re.search(r"^name:\s*(.+)$", head, re.MULTILINE)
@@ -498,6 +496,8 @@ def main() -> int:
     parser.add_argument("--all-journal", action="store_true", help="Scan all daily journal files (default caps daily logs at 180 + all SUMMARY.md)")
     parser.add_argument("--root", default=str(REPO_ROOT), help="Locus root directory (default: repository root)")
     parser.add_argument("--json", action="store_true", help="Output structured JSON")
+    parser.add_argument("--palace", help="Search core knowledge and skills plus one palace")
+    parser.add_argument("--explain", action="store_true", help="Show scope selection on stderr")
     args = parser.parse_args()
 
     if args.limit <= 0:
@@ -505,6 +505,30 @@ def main() -> int:
         return 1
 
     root = Path(args.root).resolve()
+
+    local = []
+    owner = None
+    if args.palace is not None:
+        import palaces
+        if args.timeline or args.all_journal:
+            parser.error("journal options are unavailable in palace mode")
+        if args.scope == "all":
+            args.scope = "knowledge,skills"
+        if not set(args.scope.split(",")) <= {"knowledge", "skills"}:
+            parser.error("palace mode supports knowledge and skills only")
+        try:
+            _, local = palaces.load(root, args.palace)
+        except (ValueError, OSError):
+            parser.error("unknown or invalid palace")
+        prefix, sep, name = args.query.strip().partition("/")
+        if sep and prefix in ("core", args.palace) and name and "/" not in name:
+            if "skills" not in args.scope.split(","):
+                parser.error("qualified skill IDs require skills scope")
+            owner = prefix
+            args.scope = "skills"
+            args.query = name
+    if args.explain:
+        print(f"palace={args.palace or 'none'} scope={args.scope} local_skills={len(local)}", file=sys.stderr)
 
     if args.timeline:
         return render_timeline(args.timeline, window=max(0, args.window), as_json=args.json, repo_root=root)
@@ -518,7 +542,7 @@ def main() -> int:
     collectors = {
         "knowledge": lambda: collect_knowledge(args.domain, args.active_only, repo_root=root),
         "docs": lambda: collect_docs(repo_root=root),
-        "skills": lambda: collect_skills(repo_root=root),
+        "skills": lambda: collect_skills(repo_root=root, local=local),
         "inbox": lambda: collect_inbox(repo_root=root),
         "journal": lambda: collect_journal(terms, max_daily=0 if args.all_journal else 180, repo_root=root),
     }
@@ -529,7 +553,13 @@ def main() -> int:
         if not fn:
             print(f"Unknown scope: {scope}", file=sys.stderr)
             return 1
-        ranked = _bm25_rank(fn(), terms)
+        candidates = fn()
+        if owner:
+            candidates = [
+                doc for doc in candidates if doc.raw["name"] == args.query
+                and doc.raw["file"].startswith("skills/" if owner == "core" else f"palaces/{owner}/")
+            ]
+        ranked = _bm25_rank(candidates, terms)
         if scope == "skills":
             # Route a full skill name before broader matches. Preserve BM25
             # scores and the relative order of all other results.

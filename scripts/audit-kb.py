@@ -26,6 +26,8 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from hook_common import SECRET_PATTERNS
 
+import palaces
+
 REPO_ROOT = _SCRIPTS_DIR.parent
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
@@ -249,7 +251,7 @@ def audit_markdown_links(repo_root: Path) -> tuple[int, int, list[str]]:
         if sub_dir.is_dir():
             targets.extend(sorted(sub_dir.rglob("*.md")))
 
-    for extra_dir_name in ("skills", "memory", "docs", "examples"):
+    for extra_dir_name in ("skills", "memory", "docs", "examples", "palaces"):
         extra_dir = repo_root / extra_dir_name
         if extra_dir.is_dir():
             targets.extend(sorted(extra_dir.rglob("*.md")))
@@ -281,6 +283,14 @@ def audit_markdown_links(repo_root: Path) -> tuple[int, int, list[str]]:
 
             checked_links += 1
             resolved = (md_path.parent / clean_target).resolve()
+            rooms = repo_root / "palaces"
+            if md_path.is_relative_to(rooms):
+                owner = rooms / md_path.relative_to(rooms).parts[0]
+                if not any(resolved.is_relative_to(folder) for folder in
+                           (owner, repo_root / "skills", repo_root / "knowledge")):
+                    errors.append(f"{md_path.relative_to(repo_root)}: forbidden palace link")
+            elif resolved.is_relative_to(rooms) and md_path.relative_to(repo_root).parts[0] in ("skills", "knowledge"):
+                errors.append("core knowledge and skills cannot link to a palace")
             if not resolved.exists():
                 rel_md = md_path.relative_to(repo_root).as_posix()
                 errors.append(f"{rel_md}: broken link '{raw_target}'")
@@ -301,11 +311,11 @@ def audit_secrets(repo_root: Path) -> list[str]:
         for py_path in sorted(scripts_dir.glob("*.py")):
             if py_path.name != "audit-kb.py":
                 candidates.append(py_path)
-    for root_name in ("knowledge", "journal", "memory", "skills", "docs", "inbox", "hubs", "archive", "examples"):
+    for root_name in ("knowledge", "journal", "memory", "skills", "docs", "inbox", "hubs", "archive", "examples", "palaces"):
         root_dir = repo_root / root_name
         if not root_dir.is_dir():
             continue
-        allowed_suffixes = (".md", ".json", ".py", ".sh") if root_name == "skills" else (".md", ".json")
+        allowed_suffixes = (".md", ".json", ".py", ".sh", ".jsonl", ".txt", ".csv") if root_name in ("skills", "palaces") else (".md", ".json")
         for path in sorted(root_dir.rglob("*")):
             if path.is_file() and path.suffix.lower() in allowed_suffixes:
                 candidates.append(path)
@@ -384,8 +394,7 @@ def lint_wiki_health(repo_root: Path) -> list[str]:
                 f"AGENTS.md has {len(non_empty)} non-empty lines (recommended <= {AGENTS_MAX_NONEMPTY_LINES} for attention budget)"
             )
 
-    skills_dir = repo_root / "skills"
-    if skills_dir.is_dir():
+    for skills_dir in (repo_root / "skills", repo_root / "palaces"):
         for skill_md in sorted(skills_dir.rglob("SKILL.md")):
             text = skill_md.read_text(encoding="utf-8", errors="replace")
             rel = skill_md.relative_to(repo_root).as_posix()
@@ -412,18 +421,22 @@ def lint_wiki_health(repo_root: Path) -> list[str]:
     docs_dir = repo_root / "docs"
     docs_index = docs_dir / "INDEX.md"
     if docs_dir.is_dir() and docs_index.is_file():
-        index_text = docs_index.read_text(encoding="utf-8")
-        indexed_paths: set[Path] = set()
-        for match in LINK_RE.finditer(index_text):
-            raw_target = match.group(1).strip()
-            if raw_target and not raw_target.startswith(("http://", "https://", "mailto:", "#", "data:", "/", "file://")):
-                clean = raw_target.split("#", 1)[0].split("?", 1)[0]
-                if clean:
-                    indexed_paths.add((docs_dir / clean).resolve())
+        pending = [docs_index.resolve()]
+        indexed_paths = set(pending)
+        while pending:
+            current = pending.pop()
+            for match in LINK_RE.finditer(_strip_fences(current.read_text(encoding="utf-8"))):
+                target = match.group(1).strip().split("#", 1)[0].split("?", 1)[0]
+                if not target or ":" in target or target.startswith(("/", "\\")):
+                    continue
+                child = (current.parent / target).resolve()
+                if not child.is_relative_to(docs_dir.resolve()) or child in indexed_paths:
+                    continue
+                indexed_paths.add(child)
+                if child.name == "INDEX.md" and child.is_file():
+                    pending.append(child)
 
         for doc_md in sorted(docs_dir.rglob("*.md")):
-            if doc_md.name == "INDEX.md":
-                continue
             if doc_md.resolve() not in indexed_paths:
                 rel_doc = doc_md.relative_to(repo_root).as_posix()
                 warnings.append(f"docs orphan file not listed in docs/INDEX.md: '{rel_doc}'")
@@ -463,11 +476,16 @@ def main() -> int:
 
     index_count, index_errors, index_warnings = audit_index(repo_root)
     shim_count, shim_errors = audit_instruction_shims(repo_root)
+    try:
+        palace_errors = palaces.audit_tree(repo_root)
+    except (OSError, ValueError, RecursionError) as exc:
+        print(f"FAIL: palace tree: {exc}")
+        return 1
     md_files, link_count, link_errors = audit_markdown_links(repo_root)
     secret_errors = audit_secrets(repo_root)
     lint_warnings = index_warnings + lint_wiki_health(repo_root)
 
-    all_errors = index_errors + shim_errors + link_errors + secret_errors
+    all_errors = palace_errors + index_errors + shim_errors + link_errors + secret_errors
 
     print(
         f"KB Audit: {index_count} index entries, {shim_count} instruction shims, "
