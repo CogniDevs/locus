@@ -70,6 +70,9 @@ class PalaceTest(unittest.TestCase):
         self.assertNotIn("SKILL.md", self.search("--palace", "lab", query="core/lab-check"))
 
     def test_fail_closed(self):
+        for query in ("other/other-check", "unknown/check"):
+            self.search("--palace", "lab", query=query, ok=False)
+        self.search("--palace", "lab", query="probealpha and/or check")
         for key in ("missing", "..", "../lab", "", "core"):
             self.search("--palace", key, ok=False)
         for flags in (("--all-journal",), ("--timeline", "2026-01-01"),

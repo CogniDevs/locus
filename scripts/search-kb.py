@@ -521,7 +521,9 @@ def main() -> int:
         except (ValueError, OSError):
             parser.error("unknown or invalid palace")
         prefix, sep, name = args.query.strip().partition("/")
-        if sep and prefix in ("core", args.palace) and name and "/" not in name:
+        if sep and palaces.SLUG.fullmatch(prefix) and palaces.SLUG.fullmatch(name):
+            if prefix not in ("core", args.palace):
+                parser.error("skill ID outside selected palace")
             if "skills" not in args.scope.split(","):
                 parser.error("qualified skill IDs require skills scope")
             owner = prefix

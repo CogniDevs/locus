@@ -38,6 +38,8 @@ python scripts/search-kb.py "core/research" --palace lab --json
 - Scoped queries search shared knowledge and skills plus selected skills before scoring.
   Global docs, inbox, journal, other activities and work files are excluded. Normal search
   without the flag keeps its original scope. Explain writes to stderr.
+  A query consisting entirely of two lowercase slugs separated by a slash is a skill ID.
+  Foreign prefixes fail closed. Add descriptive words to search for a literal path.
 - Use only relative Markdown links within the activity or to core skills and knowledge.
   Run strict audit before use. No symlinks or junctions. Search filtering is not access control.
   Keep sensitive data outside shared checkouts and use a fresh session when confidentiality changes.
