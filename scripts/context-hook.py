@@ -4,6 +4,7 @@ import json
 import re
 import runpy
 import sys
+import time
 from pathlib import Path
 
 policy = runpy.run_path(str(Path(__file__).with_name("route-cost.py")))
@@ -100,16 +101,123 @@ def deny(client, reason):
             "permissionDecision": "deny", "permissionDecisionReason": reason}}
 
 
+# Only an instruction in user input can opt out of the cost heuristic.
+# Never infer permission from a tool argument, assistant text or a transcript.
+REQUEST = re.compile(
+    r"^(?:(?:please|пожалуйста|давай(?:те)?|тогда|и|а ещё|теперь)[ ,]+)*"
+    r"(?:запусти(?:те)?|используй(?:те)?|подключи(?:те)?|позови|привлеки|вызови|"
+    r"задействуй(?:те)?|делегируй|поручи|создай|(?:проведи|проверь|сделай)(?= [^.!?]{0,60}?(?:через|с помощью))|через|"
+    r"use|launch|call|spawn|run|start|delegate to|dispatch|ask|create|have)\b"
+    r"(?: +(?:доступные|возможности|параллельной работы и|для проверки|"
+    r"аудит|проверку|через|с помощью|независимых|несколько|двух|"
+    r"ещё|одного|одному|a|an|the|multiple|parallel|two|three|independent|[1-9])){0,8}[ ,]+\b"
+    r"(?P<who>ро(?:й|я|ю|ем)\s+(?:суб)?агентов|(?:суб)?агент(?:а|у|ов|ам|ами|ы)?|"
+    r"swarm(?: of agents)?|(?:sub[- ]?)?agents?)\b"
+)
+VETO = re.compile(
+    r"\b(?:не|без|отмени|отмена|запрети|только сам|самостоятельно|нет|никаких|"
+    r"no|never|not|don['’]t|without|avoid|cancel|stop|solo|instead of)\b"
+    r"[^.!?;\n]{0,70}\b(?:запускай|используй|подключай|делегир\w*|ро(?:й|я|ю|ем)|"
+    r"(?:суб)?агент\w*|(?:sub[- ]?)?agents?|swarm|delegate)\b|"
+    r"\b(?:работай один|делай сам|work solo|отмени запуск)\b"
+)
+
+
+def requested_mode(text):
+    if not isinstance(text, str):
+        return ""
+    text = text.casefold()
+    if re.match(r"^(?:составь|напиши|подготовь|переведи|объясни|write|translate|explain)\b", text.strip()):
+        return ""
+    if VETO.search(text):
+        return ""
+    # Match a complete instruction at a sentence boundary, not a quoted example.
+    for block in text.split(chr(96) * 3)[::2]:
+        for line in block.splitlines():
+            if line.startswith(("    ", "\t")) or line.lstrip().startswith((">", '"', "«", "'")):
+                continue
+            for sentence in re.split(r"(?<=[.!?])\s+", line.strip()):
+                if "?" in sentence or "если" in sentence or re.search(r"\b(?:if|пример|example)\b", sentence):
+                    continue
+                match = REQUEST.match(sentence)
+                if match and not re.search(r'[«"‘“' + chr(96) + ']', match[0]):
+                    who = match["who"]
+                    if (who.startswith(("ро", "swarm")) or who.endswith(("ов", "ы", "ами", "ам", "agents"))
+                            or re.search(r"\b(?:два|двух|три|трёх|несколько|[2-9])\b", match[0])):
+                        return "swarm"
+                    return "one"
+    return ""
+
+
+def nested(data, sid):
+    return any(data.get(k) for k in (
+        "agent_id", "subagent_id", "subagentId", "parent_session_id",
+        "parentSessionId", "parentConversationId", "parent_agent_id", "is_subagent",
+    )) or data.get("rootConversationId", sid) != sid
+
+
+def user_mode(client, phase, data, state, key, ticket):
+    # Antigravity supplies the user message on every call; PreInvocation may
+    # repeat during one turn. Do not refresh the single ticket on each step.
+    marker = state / (key + ".request")
+    if client == "antigravity":
+        if phase not in ("prompt", "gate"):
+            return ""
+        mode = requested_mode(data.get("lastUserInput"))
+        if phase == "prompt":
+            fingerprint = hashlib.sha256(str(data.get("lastUserInput")).encode()).hexdigest()
+            if not mode or not marker.exists() or marker.read_text() != fingerprint:
+                ticket.unlink(missing_ok=True)
+                marker.unlink(missing_ok=True)
+                if mode:
+                    state.mkdir(parents=True, exist_ok=True)
+                    marker.write_text(fingerprint, encoding="ascii")
+        return mode
+    if phase == ("request" if client == "cursor" else "prompt"):
+        marker.unlink(missing_ok=True)
+        ticket.unlink(missing_ok=True)
+        mode = requested_mode(data.get("prompt"))
+        if mode:
+            state.mkdir(parents=True, exist_ok=True)
+            marker.write_text(mode, encoding="ascii")
+        return mode
+    if phase == "gate" and marker.is_file() and time.time() - marker.stat().st_mtime < 3600:
+        value = marker.read_text(encoding="ascii")
+        return value if value in ("one", "swarm") else ""
+    return ""
+
+
+def take_ticket(client, state, ticket):
+    state.mkdir(parents=True, exist_ok=True)
+    try:
+        ticket.touch(exist_ok=False)
+    except FileExistsError:
+        return deny(client, "Locus: one worker per request. Work solo.")
+    return {}  # defer to native permissions
+
+
 def handle(client, phase, data, state):
     tool = data.get("tool_name") or data.get("toolCall", {}).get("name")
     if phase == "gate" and tool not in TOOLS:
         return {}
     sid = data.get("conversation_id") or data.get("session_id") or data.get("conversationId") or data.get("transcript_path")
+    if client == "cursor" and data.get("generation_id") and sid:
+        sid = (sid, data["generation_id"])
     key = hashlib.sha256((client + str(sid)).encode()).hexdigest()
     warning = state / (key + ".warn")
     ticket = state / (key + ".used")
-    if phase == "prompt" and sid and not data.get("agent_id") and client != "antigravity":
-        ticket.unlink(missing_ok=True)
+    if nested(data, sid):
+        if phase == "gate":
+            return deny(client, "Locus: nested delegation is disabled.")
+        mode = ""
+    else:
+        mode = user_mode(client, phase, data, state, key, ticket) if sid else ""
+    if phase == "gate" and mode:
+        if mode == "one":
+            return take_ticket(client, state, ticket)
+        return {}  # a cost exemption is not an approval
+    if phase == "request":
+        return {}  # beforeSubmitPrompt records intent only
     try:
         usage = collect(client, data, state)
     except Exception:
@@ -117,7 +225,7 @@ def handle(client, phase, data, state):
             return deny(client, "Locus: missing usage check. Work solo.")
         usage = {"level": "normal"}
     speed = usage["level"]
-    if client == "opencode":
+    if client == "opencode" and phase != "gate":
         return {"level": speed}
     if phase == "gate" and speed != "normal":
         return deny(client, "Locus: rapid token use. No delegation.")
@@ -134,6 +242,11 @@ def handle(client, phase, data, state):
         if speed == "brake":
             note += " Notify user and pause expensive loops at a safe checkpoint."
     stats = measure(data, client)
+    if mode and phase == "prompt":
+        note = ("Locus: explicit delegation requested. Keep workers scoped. "
+                "Budget is approximate or unavailable." if not stats or not stats[2] else "")
+        if speed != "normal":
+            note += " High token rate. Monitor the budget."
     if not stats or not stats[0]:
         if phase == "gate":
             return deny(client, "Locus: context unknown. Work solo.")
@@ -187,18 +300,17 @@ def handle(client, phase, data, state):
         return deny(client, "Locus: isolated scope and reliable budget required. Work solo.")
     if estimate(context, window, calls, growth, 0, 0)["route"] != "isolated-candidate":
         return deny(client, "Locus: estimated savings insufficient. Work solo.")
-    state.mkdir(parents=True, exist_ok=True)
-    try:
-        ticket.touch(exist_ok=False)
-    except FileExistsError:
-        return deny(client, "Locus: one worker per request. Work solo.")
-    return {}  # preserve native approval
+    return take_ticket(client, state, ticket)
 
 
 if __name__ == "__main__":
     client, phase = sys.argv[1:3]
     try:
-        result = handle(client, phase, json.loads(sys.stdin.buffer.read(2097152)),
+        payload = json.loads(sys.stdin.buffer.read(2097152))
+        if client == "opencode" and phase == "intent":
+            print(json.dumps(requested_mode(payload.get("prompt"))))
+            sys.exit(0)
+        result = handle(client, phase, payload,
                         Path.home() / ".cache/locus-context")
     except Exception:
         result = deny(client, "Locus: estimate unavailable. Work solo.") if phase == "gate" else {}

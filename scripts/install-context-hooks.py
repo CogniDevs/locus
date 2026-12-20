@@ -27,7 +27,19 @@ function observe(info) {
   child.stdin.end(JSON.stringify({id:info.id, session_id:info.sessionID,
     timestamp:info.time.completed, tokens:info.tokens}))
 }
-export const LocusContext = async () => {
+function intent(prompt) {
+  return new Promise(resolve => {
+    const child = execFile(__PYTHON__, ["-I", __HOOK__, "opencode", "intent"],
+      {timeout: 2000, windowsHide: true}, (err, stdout) => {
+        if (!err) try { return resolve(JSON.parse(stdout)) } catch {}
+        resolve("")
+      })
+    child.stdin.on("error", () => {})
+    child.stdin.end(JSON.stringify({prompt}))
+  })
+}
+export const LocusContext = async ({client} = {}) => {
+  const requests = new Map()
   const usage = new Map(), warned = new Map()
   return {
     event: async ({ event }) => {
@@ -35,6 +47,7 @@ export const LocusContext = async () => {
       if (event.type === "session.deleted" || event.type === "session.compacted") {
         const id = event.properties?.sessionID ?? info?.id
         usage.delete(id)
+        requests.delete(id)
         warned.delete(id)
       }
       if (event.type !== "message.updated" || info?.role !== "assistant") return
@@ -60,8 +73,26 @@ export const LocusContext = async () => {
         "Strongly recommend compaction.", "Save a handoff and pause heavy work until compaction."]
       output.system.push("Locus estimate " + pct.toFixed(1) + "%: " + advice[level])
     },
-    "tool.execute.before": async ({ tool }) => {
-      if (tool === "task") throw new Error("Locus: isolated budget unavailable. Work solo.")
+    "chat.message": async ({sessionID}, {message, parts}) => {
+      requests.delete(sessionID)
+      if (!sessionID || message?.role !== "user") return
+      const request = {expires: Date.now()+3600000}
+      requests.set(sessionID, request)
+      const text = parts.filter(p => p.type === "text" && !p.synthetic && !p.ignored)
+        .map(p => p.text).join(String.fromCharCode(10))
+      const mode = await intent(text)
+      if (mode !== "one" && mode !== "swarm") return
+      try {
+        const {data} = await client.session.get({path:{id:sessionID}})
+        if (data?.id === sessionID && !data.parentID) request.mode = mode
+      } catch {}
+    },
+    "tool.execute.before": async ({tool, sessionID}) => {
+      if (tool !== "task") return
+      const request = requests.get(sessionID)
+      if (!request?.mode || Date.now() >= request.expires)
+        throw new Error("Locus: isolated budget unavailable. Work solo.")
+      if (request.mode === "one") requests.delete(sessionID)
     }
   }
 }
@@ -93,7 +124,8 @@ def build(client, config, runtime):
             entry["hooks"][0]["timeout"] = 3000
     if client == "cursor":
         config.setdefault("version", 1)
-        entries = {"preToolUse": {"matcher": MATCH, "command": cmd("gate")},
+        entries = {"beforeSubmitPrompt": {"command": cmd("request")},
+                   "preToolUse": {"matcher": MATCH, "command": cmd("gate")},
                    "postToolUse": {"command": cmd("prompt")}}
     for event, entry in entries.items():
         items = hooks.setdefault(event, [])

@@ -1,5 +1,8 @@
 """Offline fixtures, no client or model invocation."""
 import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 import runpy
 import tempfile
@@ -67,4 +70,64 @@ with tempfile.TemporaryDirectory() as folder:
             else:
                 assert not response
             last = pct
+    mode = handle.__globals__["requested_mode"]
+    for text in ("не запускай рой агентов", "use a swarm?", "напиши инструкцию. Запусти рой агентов",
+                 "> spawn a subagent", "проверь агента", "Используй агента без субагентов", "обсудим рой агентов"):
+        assert not mode(text), text
+    swarm = "Используй доступные возможности параллельной работы и роя агентов. Если недоступны, работай сам."
+    assert mode(swarm) == "swarm"
+    for client, tool in (("codex","spawn_agent"), ("claude","Agent"), ("cursor","Task"),
+                         ("gemini","generalist"), ("antigravity","invoke_subagent")):
+        data = dict(session_id="test2", tool_name=tool, tool_input={"prompt":swarm})
+        phase = "request" if client == "cursor" else "prompt"
+        field = "prompt"
+        if client == "antigravity":
+            data = dict(conversationId="test2", rootConversationId="test2", toolCall={"name":tool})
+            field = "lastUserInput"
+        def gate(**extra):
+            return handle(client,"gate",{**data,**extra},root)
+        assert gate()
+        for text, expected in (("подключи субагента",[True,False]), (swarm,[True,True]), ("стоп",[False])):
+            data[field] = text
+            handle(client,phase,data,root)
+            assert gate(agent_id="child")
+            if client == "antigravity":
+                assert gate(rootConversationId="different")
+            else:
+                assert gate(session_id="other")
+            for allowed in expected:
+                if client == "antigravity":
+                    handle(client,phase,data,root)
+                assert (gate() == {}) == allowed, (client,text)
+    import os
+    handle("claude","prompt",dict(session_id="timeout",prompt=swarm),root)
+    for marker in root.glob("*.request"):
+        os.utime(marker, (1, 1))
+    assert handle("claude","gate",dict(session_id="timeout", tool_name="Agent"),root)
+    if shutil.which("node"):
+        plugin = runpy.run_path(str(here / "install-context-hooks.py"))["PLUGIN"]
+        plugin = plugin.replace("__PYTHON__", json.dumps(sys.executable)).replace(
+            "__HOOK__", json.dumps(str(here / "context-hook.py")))
+        js = root / "plugin.mjs"
+        js.write_text(plugin + """
+import assert from "node:assert/strict"
+const hooks = await LocusContext({client:{session:{get:async ({path:{id}}) =>
+  ({data:{id,parentID:id==="child"?"root":null}})}}})
+const ask = (text,sessionID="root") => hooks["chat.message"]({sessionID},
+  {message:{role:"user"},parts:[{type:"text",text}]})
+const task = (sessionID="root") => hooks["tool.execute.before"]({tool:"task",sessionID})
+await assert.rejects(task())
+await ask("spawn a subagent")
+await task()
+await assert.rejects(task())
+await ask("use multiple agents")
+await task()
+await task()
+await ask("use multiple agents","child")
+await assert.rejects(task("child"))
+await ask("stop")
+await assert.rejects(task())
+""", encoding="utf-8")
+        subprocess.run(["node", str(js)], check=True)
+        print("OpenCode plugin fixtures passed")
 print("Context hook fixtures passed")
