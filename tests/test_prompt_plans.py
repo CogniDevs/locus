@@ -54,3 +54,17 @@ class PromptPlans(unittest.TestCase):
             warning = send("d")
             self.assertIn("Idea", warning["hookSpecificOutput"]["additionalContext"])
             self.assertNotIn("Idea", warning["systemMessage"])
+            self.assertIn("80%", warning["systemMessage"])
+            for speed, usage in (("watch", 45000), ("brake", 45000), ("normal", 76000),
+                                 ("watch", 76000), ("brake", 86000)):
+                handle.__globals__["collect"] = lambda *a: {
+                    "level": speed, "windows": {"5": {"tokens_per_min": 123456}}}
+                handle.__globals__["measure"] = lambda *a: (usage, 100000, True)
+                response = send("rates", "unrelated")
+                if speed != "normal":
+                    self.assertIn("123456", response["hookSpecificOutput"]["additionalContext"])
+                if usage == 86000 or speed == "normal":
+                    self.assertIn(f"{usage // 1000}%", response["systemMessage"])
+                    self.assertNotIn("123456", response["systemMessage"])
+                else:
+                    self.assertNotIn("systemMessage", response)

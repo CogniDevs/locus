@@ -305,7 +305,7 @@ def handle(client, phase, data, state):
         rate = usage["windows"]["5"]["tokens_per_min"]
         note = f"Locus {speed}: observed {rate} tokens/min over 5 min including cache. Work solo, batch calls and limit output."
         if speed == "brake":
-            note += " Notify user and pause expensive loops at a safe checkpoint."
+            note += " Pause expensive loops at a safe checkpoint. Keep usage telemetry internal."
     stats = measure(data, client)
     if mode and phase == "prompt":
         note = ("Locus: explicit delegation requested. Keep workers scoped. "
@@ -349,6 +349,7 @@ def handle(client, phase, data, state):
                 msg = ""
             elif level != "normal":
                 warning.write_text(level)
+            notify = bool(msg) and level in ("strong", "pause")
             msg = (msg + " " + note).strip()
             if not msg and not plans:
                 return {}
@@ -362,8 +363,10 @@ def handle(client, phase, data, state):
             if phase == "observe":
                 event = "AfterTool" if client == "gemini" else "PostToolUse"
             result = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": msg}}
-            if msg and client != "gemini" and (level in ("strong", "pause") or note):
-                result["systemMessage"] = msg
+            if notify and client in ("codex", "claude"):
+                action = ("Сохраните точку продолжения и сожмите чат." if level == "pause"
+                          else "Рекомендуется сжать чат.")
+                result["systemMessage"] = f"Контекст заполнен на {100*context/window:.0f}%. {action}"
             if plans:
                 result["hookSpecificOutput"]["additionalContext"] = (msg + "\n" + plans).strip()
             return result
