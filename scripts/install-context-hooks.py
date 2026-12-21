@@ -27,7 +27,7 @@ function observe(info) {
   child.stdin.end(JSON.stringify({id:info.id, session_id:info.sessionID,
     timestamp:info.time.completed, tokens:info.tokens}))
 }
-function intent(prompt) {
+function intent(prompt, session_id, cwd) {
   return new Promise(resolve => {
     const child = execFile(__PYTHON__, ["-I", __HOOK__, "opencode", "intent"],
       {timeout: 2000, windowsHide: true}, (err, stdout) => {
@@ -35,10 +35,10 @@ function intent(prompt) {
         resolve("")
       })
     child.stdin.on("error", () => {})
-    child.stdin.end(JSON.stringify({prompt}))
+    child.stdin.end(JSON.stringify({prompt, session_id, cwd}))
   })
 }
-export const LocusContext = async ({client} = {}) => {
+export const LocusContext = async ({client, directory} = {}) => {
   const requests = new Map()
   const usage = new Map(), warned = new Map()
   return {
@@ -57,6 +57,11 @@ export const LocusContext = async ({client} = {}) => {
         usage.set(info.sessionID, t.input + (t.cache?.read || 0) + (t.cache?.write || 0) + (t.output || 0))
     },
     "experimental.chat.system.transform": async ({ sessionID, model }, output) => {
+      const req = requests.get(sessionID)
+      if (req?.hint && Date.now() < req.expires) {
+        output.system.push(req.hint)
+        delete req.hint
+      }
       const rate = speed.get(sessionID)
       if (rate && rate[0] !== "normal" && Date.now()-rate[1] < 300000 && warned.get("rate:"+sessionID) !== rate[0]) {
         output.system.push("Locus "+rate[0]+": reduce output, avoid delegation. On brake pause heavy loops and notify user.")
@@ -80,11 +85,14 @@ export const LocusContext = async ({client} = {}) => {
       requests.set(sessionID, request)
       const text = parts.filter(p => p.type === "text" && !p.synthetic && !p.ignored)
         .map(p => p.text).join(String.fromCharCode(10))
-      const mode = await intent(text)
-      if (mode !== "one" && mode !== "swarm") return
+      const {mode, hint} = await intent(text, sessionID, directory)
+      if (!hint && mode !== "one" && mode !== "swarm") return
       try {
         const {data} = await client.session.get({path:{id:sessionID}})
-        if (data?.id === sessionID && !data.parentID) request.mode = mode
+        if (data?.id === sessionID && !data.parentID) {
+          request.mode = mode
+          request.hint = hint
+        }
       } catch {}
     },
     "tool.execute.before": async ({tool, sessionID}) => {
@@ -145,6 +153,8 @@ def install(home, apply, clients):
     runtime = home / ".locus/context-hooks"
     changes = {runtime / name: (HERE / name).read_bytes()
                for name in ("context-hook.py", "route-cost.py", "locus-usage.py")}
+    changes[runtime / "search-kb.py"] = (HERE / "search-kb.py").read_bytes()
+    changes[runtime / "inbox-root.txt"] = str(HERE.parent / "inbox").encode("utf-8")
     for client in clients or paths:
         path = paths[client]
         if client == "opencode":

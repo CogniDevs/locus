@@ -130,7 +130,8 @@ def _read_head(path: Path, max_lines: int = 120) -> str:
         return ""
 
 
-def collect_knowledge(domain_filter: str = "", active_only: bool = False, repo_root: Path = REPO_ROOT) -> list[SearchDoc]:
+def collect_knowledge(domain_filter: str = "", active_only: bool = False, repo_root: Path = REPO_ROOT,
+                      card_type: str = "", context: str = "") -> list[SearchDoc]:
     index_path = repo_root / "knowledge" / "index.json"
     if not index_path.is_file():
         return []
@@ -138,7 +139,11 @@ def collect_knowledge(domain_filter: str = "", active_only: bool = False, repo_r
     docs: list[SearchDoc] = []
     for entry in entries:
         domain = str(entry.get("domain", ""))
-        if domain_filter and domain.lower() != domain_filter.lower():
+        if domain_filter and domain_filter.lower() not in (domain.lower(), entry.get("legacy_domain"), *entry.get("contexts", [])):
+            continue
+        if card_type and entry.get("type") != card_type:
+            continue
+        if context and context not in entry.get("contexts", []):
             continue
         status = str(entry.get("status", "active")).lower()
         if active_only and status in ("superseded", "deprecated", "archived", "stale"):
@@ -152,7 +157,7 @@ def collect_knowledge(domain_filter: str = "", active_only: bool = False, repo_r
             [
                 str(entry.get("id", "")),
                 str(entry.get("title", "")),
-                domain,
+                domain, " ".join(entry.get("contexts", [])), entry.get("type", ""),
                 " ".join(entry.get("stack", [])),
                 " ".join(entry.get("tags", [])),
                 " ".join(entry.get("recall_when", [])),
@@ -196,6 +201,7 @@ def collect_knowledge(domain_filter: str = "", active_only: bool = False, repo_r
                     "file": rel_file,
                     "level": entry.get("level"),
                     "domain": domain,
+                    "type": entry.get("type"), "contexts": entry.get("contexts", []),
                     "status": status,
                     "superseded_by": superseded_by,
                     "related": entry.get("related", []),
@@ -295,13 +301,66 @@ def collect_skills(repo_root: Path = REPO_ROOT, local=()) -> list[SearchDoc]:
     return docs
 
 
+def plan_fields(head: str) -> dict:
+    """Only explicit, open proposals are eligible for proactive recall."""
+    fields = {}
+    for line in head.splitlines()[:12]:
+        key, sep, value = line.partition(":")
+        if sep and key.lower() in {"plan", "topics", "status"}:
+            fields[key.lower()] = value.strip()
+    if not fields.get("plan") or fields.get("status", "open").lower() not in {"open", "pending"}:
+        return {}
+    return {"plan": fields["plan"][:180], "topics": fields.get("topics", "")}
+
+
+def suggestions(docs, terms, limit):
+    choices = []
+    for doc in docs:
+        row = doc.raw or {}
+        if not row.get("plan"):
+            continue
+        topics = set(TOKEN_RE.findall(row["topics"].lower()))
+        words = set(_tokenize(row["plan"]))
+        hits = {t for t in terms if len(t) >= 3 and t in topics}
+        extra = {t for t in terms if len(t) >= 4 and t in words}
+        if terms and not hits and len(extra) < 2:
+            continue
+        choices.append((3 * len(hits) + len(extra), doc.recency_key, row))
+    choices.sort(key=lambda hit: hit[:2], reverse=True)
+    return [row for _, _, row in choices[:limit]]
+
+
+def plan_summary(root, terms, limit):
+    rows = suggestions(collect_inbox(root), terms, limit)
+    if terms:
+        return rows
+    # Personal context is read only for an explicit, unfiltered plans request.
+    for name in ("active-focus", "user-profile"):
+        path = root / "memory" / (name + ".md")
+        if path.is_symlink() or not path.is_file():
+            continue
+        text = _read_head(path, 160)
+        if name == "user-profile":
+            section = re.search(r"(?ms)^## (?:Current Goals|Goals|Цели)\s*\n(.*?)(?=^## |\Z)", text)
+            if not section:
+                continue
+            lines = [s for s in section[1].splitlines() if s.startswith("- ")
+                     and "Workflow**" not in s and "(unset" not in s][:6]
+        else:
+            lines = [s for s in text.splitlines() if s.strip() and not s.startswith(("#", ">"))
+                     and "(unset" not in s and not s.startswith("- [x]")][-2:]
+        for line in lines:
+            rows.append({"file": "memory/" + path.name, "plan": line.strip().removeprefix("- ")[:200]})
+    return rows
+
+
 def collect_inbox(repo_root: Path = REPO_ROOT) -> list[SearchDoc]:
     inbox_dir = repo_root / "inbox"
     if not inbox_dir.is_dir():
         return []
     docs: list[SearchDoc] = []
     for md_file in sorted(inbox_dir.glob("*.md"), reverse=True):
-        if md_file.name.upper() == "README.MD":
+        if md_file.name.upper() == "README.MD" or md_file.is_symlink():
             continue
         head = _read_head(md_file, max_lines=40)
         rel = md_file.relative_to(repo_root).as_posix()
@@ -322,7 +381,7 @@ def collect_inbox(repo_root: Path = REPO_ROOT) -> list[SearchDoc]:
                 body_tokens=_tokenize(head),
                 render_text=f"- {title} -> {rel}",
                 recency_key=md_file.stem,
-                raw={"title": title, "file": rel},
+                raw={"title": title, "file": rel, **plan_fields(head)},
             )
         )
     return docs
@@ -498,6 +557,9 @@ def main() -> int:
     parser.add_argument("--json", action="store_true", help="Output structured JSON")
     parser.add_argument("--palace", help="Search core knowledge and skills plus one palace")
     parser.add_argument("--explain", action="store_true", help="Show scope selection on stderr")
+    parser.add_argument("--context", default="", help="Knowledge project/activity filter")
+    parser.add_argument("--type", choices=("pattern", "gotcha", "concept", "reference"), default="")
+    parser.add_argument("--plans", action="store_true", help="Open Inbox plans, plus goals and focus without keywords")
     args = parser.parse_args()
 
     if args.limit <= 0:
@@ -536,19 +598,35 @@ def main() -> int:
         return render_timeline(args.timeline, window=max(0, args.window), as_json=args.json, repo_root=root)
 
     terms = _query_terms(args.query)
+    if args.plans or (args.scope == "all" and not args.palace and re.fullmatch(
+            r"(?:какие (?:у (?:меня|нас) |там )?(?:были )?|мои |наши |покажи |что в )?(?:планы|планах|цели|plans)[?!. ]*",
+            args.query.strip().lower())):
+        if not args.plans:
+            terms = []
+        if args.palace or args.scope not in ("all", "inbox"):
+            parser.error("--plans requires ordinary Inbox access")
+        rows = (suggestions(collect_inbox(root), terms, args.limit)
+                if args.scope == "inbox" else plan_summary(root, terms, args.limit))
+        if args.json:
+            print(json.dumps({"plans": rows}, ensure_ascii=False))
+        else:
+            text = "\n".join(f"- {r['plan']} -> {r['file']}" for r in rows) or "No open plans found."
+            print(text[:max(0, args.budget - 1)] if args.budget else text)
+        return 0
     if not terms:
         print("Empty query.", file=sys.stderr)
         return 1
 
     scopes = ALL_SCOPES if args.scope == "all" else tuple(s.strip() for s in args.scope.split(",") if s.strip())
     collectors = {
-        "knowledge": lambda: collect_knowledge(args.domain, args.active_only, repo_root=root),
+        "knowledge": lambda: collect_knowledge(args.domain, args.active_only, repo_root=root, card_type=args.type, context=args.context),
         "docs": lambda: collect_docs(repo_root=root),
         "skills": lambda: collect_skills(repo_root=root, local=local),
         "inbox": lambda: collect_inbox(repo_root=root),
         "journal": lambda: collect_journal(terms, max_daily=0 if args.all_journal else 180, repo_root=root),
     }
 
+    reminders = []
     results_by_scope: dict[str, list[tuple[float, SearchDoc]]] = {}
     for scope in scopes:
         fn = collectors.get(scope)
@@ -561,6 +639,9 @@ def main() -> int:
                 doc for doc in candidates if doc.raw["name"] == args.query
                 and doc.raw["file"].startswith("skills/" if owner == "core" else f"palaces/{owner}/")
             ]
+        if scope == "inbox" and args.scope == "all" and not args.json:
+            reminders = suggestions(candidates, terms, min(2, args.limit))
+            candidates = [d for d in candidates if d.raw not in reminders]
         ranked = _bm25_rank(candidates, terms)
         if scope == "skills":
             # Route a full skill name before broader matches. Preserve BM25
@@ -627,7 +708,10 @@ def main() -> int:
         print(text)
         return True
 
-    if not results_by_scope:
+    for row in reminders:
+        if not emit(f"[Plan] {row['plan']} -> {row['file']}"):
+            return 0
+    if not results_by_scope and not reminders:
         emit(f"No matches in Locus for: {' '.join(terms)}")
         return 0
 

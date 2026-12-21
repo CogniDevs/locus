@@ -2,7 +2,7 @@
   {
     "id": "pattern-progressive-disclosure",
     "title": "Progressive Disclosure in Agent Steering",
-    "domain": "core",
+    "domain": "agents",
     "stack": [
       "agents",
       "context"
@@ -23,12 +23,15 @@
     "level": "SHOULD",
     "status": "active",
     "pinned": true,
-    "file": "knowledge/patterns/progressive-disclosure.md"
+    "file": "knowledge/patterns/progressive-disclosure.md",
+    "type": "pattern",
+    "legacy_domain": "core",
+    "contexts": []
   },
   {
     "id": "pattern-context-economy",
     "title": "Context Economy & Zero-Schema CLI Pattern",
-    "domain": "core",
+    "domain": "agents",
     "stack": [
       "agents",
       "cli",
@@ -51,12 +54,15 @@
     "level": "MUST",
     "status": "active",
     "pinned": true,
-    "file": "knowledge/patterns/context-economy.md"
+    "file": "knowledge/patterns/context-economy.md",
+    "type": "pattern",
+    "legacy_domain": "core",
+    "contexts": []
   },
   {
     "id": "pattern-tiered-review-gates",
     "title": "Tiered Review Gates & Two-Pass Refinement",
-    "domain": "core",
+    "domain": "testing",
     "stack": [
       "agents",
       "code-review",
@@ -85,12 +91,15 @@
     "level": "SHOULD",
     "status": "active",
     "pinned": true,
-    "file": "knowledge/patterns/tiered-review-gates.md"
+    "file": "knowledge/patterns/tiered-review-gates.md",
+    "type": "pattern",
+    "legacy_domain": "core",
+    "contexts": []
   },
   {
     "id": "pattern-incremental-journaling",
     "title": "Checkpoint-Driven Incremental Journaling Protocol",
-    "domain": "core",
+    "domain": "knowledge-management",
     "stack": [
       "agents",
       "journal",
@@ -113,12 +122,15 @@
     "level": "MUST",
     "status": "active",
     "pinned": true,
-    "file": "knowledge/patterns/incremental-journaling.md"
+    "file": "knowledge/patterns/incremental-journaling.md",
+    "type": "pattern",
+    "legacy_domain": "core",
+    "contexts": []
   },
   {
     "id": "pattern-task-grading-and-tooling",
     "title": "Task Complexity Grading & Phase Tooling Check",
-    "domain": "core",
+    "domain": "agents",
     "stack": [
       "agents",
       "planning",
@@ -144,12 +156,15 @@
     "level": "SHOULD",
     "status": "active",
     "pinned": true,
-    "file": "knowledge/patterns/task-grading-and-tooling.md"
+    "file": "knowledge/patterns/task-grading-and-tooling.md",
+    "type": "pattern",
+    "legacy_domain": "core",
+    "contexts": []
   },
   {
     "id": "pattern-untrusted-input-and-claim-discipline",
     "title": "Untrusted-Input Barrier & Claim-Before-Work",
-    "domain": "core",
+    "domain": "research",
     "stack": [
       "agents",
       "github",
@@ -174,12 +189,15 @@
     "level": "MUST",
     "status": "active",
     "pinned": false,
-    "file": "knowledge/patterns/untrusted-input-and-claim-discipline.md"
+    "file": "knowledge/patterns/untrusted-input-and-claim-discipline.md",
+    "type": "pattern",
+    "legacy_domain": "core",
+    "contexts": []
   },
   {
     "id": "pattern-model-cascade-and-write-gate",
     "title": "Model Cascade, Human-Attention State Machine & Write-Gate",
-    "domain": "core",
+    "domain": "agents",
     "stack": [
       "agents",
       "ci",
@@ -204,12 +222,15 @@
     "level": "SHOULD",
     "status": "active",
     "pinned": false,
-    "file": "knowledge/patterns/model-cascade-and-write-gate.md"
+    "file": "knowledge/patterns/model-cascade-and-write-gate.md",
+    "type": "pattern",
+    "legacy_domain": "core",
+    "contexts": []
   },
   {
     "id": "pattern-invariant-and-mutation-testing",
     "title": "Invariant, Hostile-Input & Mutation Testing",
-    "domain": "engineering",
+    "domain": "testing",
     "stack": [
       "testing",
       "qa"
@@ -231,12 +252,15 @@
     "level": "SHOULD",
     "status": "active",
     "pinned": false,
-    "file": "knowledge/patterns/invariant-and-mutation-testing.md"
+    "file": "knowledge/patterns/invariant-and-mutation-testing.md",
+    "type": "pattern",
+    "legacy_domain": "engineering",
+    "contexts": []
   },
   {
     "id": "pattern-clean-room-and-ui-design-lint",
     "title": "Clean-Room Isolation & UI Design Lint",
-    "domain": "engineering",
+    "domain": "frontend",
     "stack": [
       "ui",
       "architecture",
@@ -259,12 +283,15 @@
     "level": "SHOULD",
     "status": "active",
     "pinned": false,
-    "file": "knowledge/patterns/clean-room-and-ui-design-lint.md"
+    "file": "knowledge/patterns/clean-room-and-ui-design-lint.md",
+    "type": "pattern",
+    "legacy_domain": "engineering",
+    "contexts": []
   },
   {
     "id": "pattern-shipped-process-and-time-safety",
     "title": "Shipped Process Safety, Time Math & Guard Hygiene",
-    "domain": "engineering",
+    "domain": "releases",
     "stack": [
       "security",
       "windows",
@@ -289,12 +316,15 @@
     "level": "MUST",
     "status": "active",
     "pinned": false,
-    "file": "knowledge/patterns/shipped-process-and-time-safety.md"
+    "file": "knowledge/patterns/shipped-process-and-time-safety.md",
+    "type": "pattern",
+    "legacy_domain": "engineering",
+    "contexts": []
   },
   {
     "id": "pattern-accessibility-and-ui-invariants",
     "title": "Accessibility & UI Invariants (WCAG 2.2 AA)",
-    "domain": "engineering",
+    "domain": "frontend",
     "stack": [
       "ui",
       "a11y",
@@ -318,6 +348,30 @@
     "level": "SHOULD",
     "status": "active",
     "pinned": false,
-    "file": "knowledge/patterns/accessibility-and-ui-invariants.md"
+    "file": "knowledge/patterns/accessibility-and-ui-invariants.md",
+    "type": "pattern",
+    "legacy_domain": "engineering",
+    "contexts": []
+  },
+  {
+    "id": "card-bm25-relevance",
+    "title": "How does BM25 rank search results?",
+    "domain": "retrieval",
+    "stack": [],
+    "tags": [
+      "concept",
+      "bm25",
+      "idf",
+      "ranking"
+    ],
+    "level": "MAY",
+    "status": "active",
+    "file": "knowledge/cards/bm25-relevance.md",
+    "recall_when": [
+      "rare terms",
+      "search relevance"
+    ],
+    "type": "concept",
+    "contexts": []
   }
 ]

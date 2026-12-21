@@ -127,6 +127,19 @@ def audit_index(repo_root: Path) -> tuple[int, list[str], list[str]]:
                 f"knowledge/index.json ({entry_label}): invalid 'level' '{level}' (expected one of {sorted(ALLOWED_LEVELS)})"
             )
 
+        if "type" in entry or "contexts" in entry:
+            expected = {"cards": ("concept", "reference"), "gotchas": ("gotcha",),
+                        "patterns": ("pattern",)}.get(norm_file.split("/")[1], ())
+            if entry.get("type") not in expected:
+                errors.append(f"{entry_label}: type does not match card folder")
+            ctx = entry.get("contexts")
+            subject = entry.get("domain")
+            if not isinstance(ctx, list) or not all(isinstance(v, str) and re.fullmatch(
+                    r"[a-z0-9]+(?:-[a-z0-9]+)*", v) for v in [subject, *ctx]):
+                errors.append(f"{entry_label}: invalid domain or contexts")
+            elif subject in ctx or len(ctx) != len(set(ctx)):
+                errors.append(f"{entry_label}: repeated context or subject")
+
         for list_field in ("tags", "stack", "recall_when"):
             if list_field in entry:
                 val = entry.get(list_field)

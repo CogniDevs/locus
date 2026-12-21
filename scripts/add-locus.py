@@ -24,7 +24,7 @@ def main() -> int:
     parser.add_argument("--kind", required=True, choices=ALLOWED_KINDS, help="Card category: cards, gotchas, or patterns")
     parser.add_argument("--slug", required=True, help="Short kebab-case filename slug (without .md)")
     parser.add_argument("--title", required=True, help="Human-readable card title")
-    parser.add_argument("--domain", default="core", help="Project or domain room name (default: core)")
+    parser.add_argument("--domain", default="core", help="Subject slug (default: core)")
     parser.add_argument("--level", default="SHOULD", choices=ALLOWED_LEVELS, help="Rigidity level (default: SHOULD)")
     parser.add_argument("--tags", default="", help="Comma-separated tags")
     parser.add_argument("--stack", default="", help="Comma-separated stack technologies")
@@ -33,6 +33,7 @@ def main() -> int:
     parser.add_argument("--pinned", action="store_true", help="Pin card so it is protected from stale/archive transitions")
     parser.add_argument("--body", default="", help="Optional markdown body (uses a clean template if omitted)")
     parser.add_argument("--root", default="", help="Optional repository root override (default: script parent)")
+    parser.add_argument("--contexts", default="", help="Comma-separated project or activity slugs")
     args = parser.parse_args()
 
     repo_root = Path(args.root).resolve() if args.root else REPO_ROOT
@@ -58,6 +59,17 @@ def main() -> int:
 
     split_csv = lambda s: [x.strip() for x in s.split(",") if x.strip()]
     tags = split_csv(args.tags)
+    contexts = list(dict.fromkeys(split_csv(args.contexts)))
+    if not all(re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", v) for v in [args.domain, *contexts]):
+        parser.error("Use lowercase subject and context slugs")
+    if args.domain == "agentic-ai":
+        args.domain = "agents"
+    if args.domain in {"personal", "academic", *contexts}:
+        parser.error("Use --domain for the subject and --contexts for activities or projects")
+    if "concept" in tags and args.kind != "cards":
+        parser.error("Concepts belong in --kind cards")
+    card_type = {"patterns": "pattern", "gotchas": "gotcha",
+                 "cards": "concept" if "concept" in tags else "reference"}[args.kind]
     stack = split_csv(args.stack)
     recall_when = split_csv(args.recall_when)
     related = split_csv(args.related)
@@ -86,6 +98,8 @@ def main() -> int:
         "id": entry_id,
         "title": args.title,
         "domain": args.domain,
+        "type": card_type,
+        "contexts": contexts,
         "stack": stack,
         "tags": tags,
         "level": args.level,

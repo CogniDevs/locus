@@ -34,14 +34,14 @@ def _select_cards(cards: list[dict[str, Any]], domains: list[str], limit: int = 
     active_cards = [c for c in cards if _is_active_card(c)]
     if domains:
         domain_set = set(domains)
-        matched = [c for c in active_cards if c.get("domain") in domain_set]
+        matched = [c for c in active_cards if domain_set.intersection([c.get("domain"), *c.get("contexts", [])])]
     else:
         matched = [c for c in active_cards if c.get("level") == "MUST"]
 
     domain_order = {d: i for i, d in enumerate(domains)}
     matched.sort(
         key=lambda c: (
-            domain_order.get(c.get("domain", ""), 99),
+            min(domain_order.get(v, 99) for v in [c.get("domain"), *c.get("contexts", [])]),
             LEVEL_RANK.get(c.get("level", "MAY"), 9),
             c.get("id", ""),
         )
@@ -79,7 +79,7 @@ def build_session_start_payload(
         rel_file = c.get("file", "")
         lines.append(f"- [{lvl}] {title} -> {rel_file}")
 
-    lines.append(f'- Search more: python "{root.as_posix()}/scripts/search-kb.py" "<keywords>" --compact')
+    lines.append(f'- Search more: python "{root.as_posix()}/scripts/search-kb.py" "<project and keywords>" --compact. Mention relevant [Plan] hints once. Use --plans for a goals overview.')
     toc_text = "\n".join(lines)
 
     target_client = detect_hook_client(payload, client)

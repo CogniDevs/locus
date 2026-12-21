@@ -37,3 +37,11 @@ The installed hooks sample local events on demand without a daemon. Run `python 
 * Test with `python scripts/test-locus-usage.py`. Review changes to hook definitions in client settings. Reinstall from only one checkout.
 
 Reference designs reviewed: [Quotty quota windows](https://github.com/confeden/Quotty/blob/HEAD/src/providers/codex.rs), [Antigravity context breakdown](https://github.com/yuhuan-dev/antigravity-usage-monitor/blob/HEAD/sidecars/panel/backend/metrics/context.mjs), [step deduplication](https://github.com/AGI-is-going-to-arrive/Antigravity-Context-Window-Monitor/blob/HEAD/src/cli-usage-scanner.ts). Independent implementation.
+
+## First-prompt reminders
+
+Install all adapters with `python scripts/install-context-hooks.py --apply` from one trusted checkout. Review UserPromptSubmit in Codex. The local runtime stores the Inbox path and a snapshot of the search helpers. Changing a note takes effect immediately.
+
+Codex, Claude Code, Gemini and Antigravity receive prompt context. OpenCode uses the next system transform after confirming a root session. Cursor stages matched previews locally for up to five minutes of eligibility and consumes them after the first tool call. Without a tool call a pending file may remain until later consumption. Install from a private checkout only if the selected clients may receive its plan previews.
+
+On the first nonempty root prompt per session ID, the hook matches up to 2048 prompt characters and the working folder against [open plans](../inbox/README.md). It reads up to 4 KiB per note, skips session drafts and stops scanning after a 250 ms budget. It passes up to two plan lines and filenames into the chat, so keep those fields suitable for sharing with the model. No prompt text is saved by this feature. A hashed session marker prevents repeat scans. Later topical searches remain available. No results produce no extra context.

@@ -122,8 +122,8 @@ def infer_context(
     matched_domains: list[str] = []
     if cards:
         seen: set[str] = set()
-        for c in cards:
-            dom = str(c.get("domain", "")).strip()
+        for name in (v for c in cards for v in [c.get("domain", ""), *c.get("contexts", [])]):
+            dom = str(name).strip()
             if not dom or dom in seen:
                 continue
             dom_low = dom.lower()
