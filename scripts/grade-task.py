@@ -24,11 +24,11 @@ PROFILE_BANDS: list[tuple[float, str, str, str]] = [
 ]
 HIGH_STAKES_BAND = ("S", "high_stakes", "High-Stakes / System-Wide")
 
-CHECKLIST_BY_RANK: dict[str, str] = {
-    "C": "Skip checklist assembly (Tier 1 linters/tests only)",
-    "B": "Inline review checklist from git diff (blocks/ + search-kb --compact, <= 8 items, no extra subagent)",
-    "A": "Review-time checklist from git diff + 1 lightweight critic pass (flash)",
-    "S": "Review-time checklist from git diff + dedicated Checklist-Critic inside Red-Team + Judge",
+CHECKLIST_MODES: dict[str, str] = {
+    "micro": "Skip checklist assembly (Tier 1 linters/tests only)",
+    "standard": "On request: inline from git diff (blocks/ + reuse relevant lookup, 5-8 items, no extra subagent)",
+    "complex": "On request: from git diff (blocks/ + reuse relevant lookup)",
+    "high_stakes": "On request: from git diff (blocks/ + reuse relevant lookup)",
 }
 
 
@@ -43,26 +43,26 @@ PLAYBOOKS: dict[str, dict[str, Playbook]] = {
     "code": {
         "micro": Playbook("Skip preflight; edit directly", "Editor + nearest linter/test", ("Tier 0/1 (linter + nearest check)",)),
         "standard": Playbook("Scope, Non-goals & 3-5 test cases", "Check test runner & linter before Build", ("Tier 1 Tester",)),
-        "complex": Playbook("Full preflight (Refs, search-kb, Decision Ladder, Pre-Mortem, Red-First)", "Batched Phase Tooling Check", ("Tier 2 code-review", "Tester")),
-        "high_stakes": Playbook("Full preflight + milestone Plan + PoC/alignment Qs + worktree (if multi-file git)", "Batched Phase Tooling Check + fallback", ("Phase checkpoints", "Tier 2 code-review", "Tester")),
+        "complex": Playbook("Full preflight (Refs, search-kb, Decision Ladder, Pre-Mortem, test scenarios)", "Batched Phase Tooling Check", ("Tester",)),
+        "high_stakes": Playbook("Full preflight + milestone Plan + PoC if needed + worktree (if multi-file git)", "Batched Phase Tooling Check + fallback", ("Phase checkpoints", "Tester")),
     },
     "research": {
         "micro": Playbook("Skip preflight; targeted rg / search-kb lookup", "Local search only", ("Cite exact file:line",)),
         "standard": Playbook("Define research questions & primary sources", "Check search CLI (search-kb, rg, gh)", ("Cross-check 2+ primary sources",)),
-        "complex": Playbook("search-kb + parallel read-only research subagents / local-llm", "Batched parser/analyzer check", ("Evidence audit (file:line + spot-check)",)),
-        "high_stakes": Playbook("Structured research brief + scope alignment Qs", "Batched Phase Tooling Check", ("Per-phase checkpoints", "Adversarial Red-Team + Judge")),
+        "complex": Playbook("search-kb + targeted read-only research", "Batched parser/analyzer check", ("Evidence audit (file:line + spot-check)",)),
+        "high_stakes": Playbook("Structured research brief + scope alignment Qs", "Batched Phase Tooling Check", ("Per-phase checkpoints",)),
     },
     "infra": {
         "micro": Playbook("Skip preflight; edit config/manifest directly", "Syntax/schema linter", ("Diff + local lint",)),
         "standard": Playbook("Rollback note + --dry-run / plan check", "Verify infra CLI (--dry-run / diff)", ("Dry-run verification", "Post-apply smoke check")),
-        "complex": Playbook("Pre-Mortem (blast radius, secrets, idempotency) + rollback plan", "Batched CLI/creds/staging check", ("Dry-run", "Peer/code-review", "Post-apply smoke check")),
-        "high_stakes": Playbook("Plan approval + backup/snapshot + staged rollout + rollback drill", "Batched parity & fallback check", ("Per-phase checkpoints", "Dry-run", "code-review", "Adversarial Red-Team on rollout")),
+        "complex": Playbook("Pre-Mortem (blast radius, secrets, idempotency) + rollback plan", "Batched CLI/creds/staging check", ("Dry-run", "Post-apply smoke check")),
+        "high_stakes": Playbook("Plan approval + backup/snapshot + staged rollout + rollback drill", "Batched parity & fallback check", ("Per-phase checkpoints", "Dry-run")),
     },
     "docs": {
         "micro": Playbook("Skip preflight; edit text directly", "Markdown/link check", ("Verify relative links",)),
         "standard": Playbook("Target audience + concise outline", "Check linter / audit-kb", ("Two-Pass polish (humanizer + links)",)),
         "complex": Playbook("Primary references + search-kb + counter-arguments", "Batched doc/diagram validator check", ("Two-Pass polish", "Primary-source fact/link audit")),
-        "high_stakes": Playbook("Outline approval + primary-source audit + alignment Qs", "Batched Phase Tooling Check", ("Per-phase checkpoints", "Adversarial Red-Team + Judge", "humanizer")),
+        "high_stakes": Playbook("Outline approval + primary-source audit + alignment Qs", "Batched Phase Tooling Check", ("Per-phase checkpoints", "humanizer")),
     },
 }
 
@@ -130,6 +130,8 @@ def grade_task(
             break
 
     preps = [PLAYBOOKS[k][profile_key].prep for k in kinds]
+    if profile_key != "micro":
+        preps.insert(0, "Agree brief plan before implementation unless approved or waived")
     toolings = [PLAYBOOKS[k][profile_key].tooling for k in kinds]
     gate_list: list[str] = []
     for k in kinds:
@@ -142,17 +144,23 @@ def grade_task(
     elif ambiguity >= 2:
         if "code" in kinds or "docs" in kinds:
             gate_list.append("User-Simulator / Two-Pass")
-        if profile_key in ("complex", "high_stakes"):
-            gate_list.append("Adversarial Red-Team + Judge")
+
+    optional_reviews: list[str] = []
+    if rank == "B" and ambiguity:
+        optional_reviews.append("Focused review of ambiguous behavior")
+    if rank in ("A", "S"):
+        optional_reviews.append("Tier 2 code-review" if "code" in kinds else "Domain review")
+        if rank == "S" or ambiguity >= 2:
+            optional_reviews.append("Adversarial Red-Team + Judge")
 
     if "infra" in kinds or risk >= 2:
         execution_mode = "sequential_isolated (high risk/coupling; avoid blind parallelism)" if coupling >= 1 else "sequential_verified"
     elif scope >= 2 and coupling == 0:
-        execution_mode = "parallel_readers" if kinds == ["research"] else "parallel_sharded (independent slices)"
+        execution_mode = "solo (independent slices; delegate only if justified)"
     elif coupling == 2 and kinds != ["research"]:
         execution_mode = "sequential_isolated (high coupling / shared state)"
     else:
-        execution_mode = "single_or_targeted_helper"
+        execution_mode = "solo by default"
 
     kind_tag = ",".join(kinds)
     return {
@@ -167,7 +175,9 @@ def grade_task(
         "preflight": _dedup_join(preps),
         "tooling_check": _dedup_join(toolings),
         "gates": _dedup_join(gate_list),
-        "checklist": CHECKLIST_BY_RANK[rank],
+        "optional_reviews": optional_reviews,
+        "review_policy": "explicit_request_only",
+        "checklist": CHECKLIST_MODES[profile_key],
         "execution_mode": execution_mode,
         "guardrail_applied": guardrail_applied,
     }
@@ -218,8 +228,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Execution: {result['execution_mode']}")
     print(f"Prep: {result['preflight']}")
     print(f"Tooling: {result['tooling_check']}")
-    print(f"Gates: {result['gates']}")
-    print(f"Checklist: {result['checklist']}")
+    print(f"Suggested checks: {result['gates']}")
+    print(f"Suggested checklist: {result['checklist']}")
+    if result["optional_reviews"]:
+        print("Optional reviews (explicit request only): " + ", ".join(result["optional_reviews"]))
     return 0
 
 

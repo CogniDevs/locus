@@ -93,7 +93,7 @@ Present the two reports under `## Standards` and `## Spec` headings, verbatim or
 
 End with a one-line summary: total findings per axis, and the worst issue _within each axis_ (if any). Don't pick a single winner across axes: that's the reranking the separation exists to prevent.
 
-**Token Economy (1 Cycle + Delta)**: After fixes are applied, re-verify *only* the modified hunks and previously flagged items — never re-run the full review from scratch.
+**Token Economy (1 Cycle + Delta)**: After fixes are applied, re-verify affected behavior, dependencies and previously flagged items — repeat the full review only on explicit request. Preserve required project checks.
 
 ## Why two axes
 

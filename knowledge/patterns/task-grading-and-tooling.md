@@ -16,18 +16,18 @@ Score = ContextMultiplier * (0.5 * Scope + (Risk + 0.8 * Novelty + 0.6 * Ambigui
 - **Scope (`1..3`)**: `1` (1–2 files), `2` (3–10 files), `3` (10+ files / cross-repo).
 - **Risk (`0..3`)**: `0` (read-only/docs), `1` (UI/CLI/local config/tests), `2` (public API, state/concurrency), `3` (DB migrations, auth/security, prod CI/CD/infra — enforces at least `A` / `Complex`).
 - **Novelty (`0..3`)**: `0` (known pattern), `1` (needs search), `2` (new stack / arch forks — triggers `Phase Tooling Check`), `3` (unfamiliar domain).
-- **Ambiguity (`0..2`)**: `0` (auto-tested), `1` (UX/manual check), `2` (subjective / no deterministic tests — enforces at least `B` / `Standard` and triggers `Red-Team + Judge` at `A`/`S`).
+- **Ambiguity (`0..2`)**: `0` (auto-tested), `1` (UX/manual check), `2` (subjective / no deterministic tests — enforces at least `B` / `Standard` and suggests `Red-Team + Judge` at `A`/`S`).
 - **Coupling (`0..2`, default `1`)**: `0` (splittable -> `parallel_sharded` when `Scope >= 2` and safe), `1` (standard), `2` (tightly coupled -> `sequential_isolated`).
 - **ContextMultiplier**: `1.0` (`personal`), `1.2` (`oss`), `1.4` (`work`).
 
-Formal badges (`[C | code]`, `[B | infra]`, `[A | research]`, `[S | code,infra]`) are human-readable labels for reports and journal logs; workflow steps are selected by **Profile × Domain**:
+Formal badges (`[C | code]`, `[B | infra]`, `[A | research]`, `[S | code,infra]`) are human-readable labels for reports and journal logs; use **Profile × Domain** to plan checks. Run those requested, necessary for correctness or required at this stage. Offer the rest. Full, repeat and independent reviews require explicit requests. Use `optional_reviews` from the grader to choose what to offer.
 
 | Score | Badge | Profile | `code` | `research` | `infra` | `docs` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `<= 2.20` | `C` | **Micro** | Direct edit (`Tier 0/1`) | Targeted `rg` / `search-kb` | Syntax lint | Direct edit + link check |
-| `2.21–4.50` | `B` | **Standard** | Scope, Non-goals, 3–5 tests (`Tier 1`) | Questions + 2+ primary sources | Rollback note + `--dry-run` | Outline + `Two-Pass` |
-| `4.51–7.50` | `A` | **Complex** | Full `preflight` + `Tier 2` | Parallel readers + evidence audit | Pre-Mortem + `--dry-run` + review | References + fact/link audit |
-| `> 7.50` | `S` | **High-Stakes** | Plan + PoC + `worktree` + `Tier 2` | Brief + `Red-Team + Judge` | Snapshot + staged rollout + `Red-Team` | Outline + `Red-Team + Judge` |
+| `2.21–4.50` | `B` | **Standard** | Scope, Non-goals, 3–5 test scenarios | Questions + 2+ primary sources | Rollback note + `--dry-run` | Outline + `Two-Pass` |
+| `4.51–7.50` | `A` | **Complex** | Full `preflight` | Evidence audit | Pre-Mortem + `--dry-run` | References + fact/link audit |
+| `> 7.50` | `S` | **High-Stakes** | Plan + checkpoints, PoC if needed | Brief + checkpoints | Snapshot + staged rollout | Outline + source audit |
 
 ## 2. Phase Tooling Check (`Standard`+ or `Novelty >= 2`)
 Before finalizing the plan, identify practitioner tools per phase and run **one batched check** for unverified tools:

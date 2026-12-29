@@ -751,6 +751,9 @@ class LocusScriptsTest(unittest.TestCase):
                             for c in (0, 1, 2):
                                 res = gt.grade_task(s, r, n, a, c, mult)
                                 rk = str(res["rank"])
+                                self.assertEqual(res["review_policy"], "explicit_request_only")
+                                self.assertNotRegex(res["gates"], r"review|Red-Team|Judge")
+                                self.assertEqual(bool(res["optional_reviews"]), rk in ("A", "S") or (rk == "B" and a > 0))
                                 seen_ranks.add(rk)
                                 grid.append((float(res["score"]), order[rk]))
         self.assertEqual(seen_ranks, {"C", "B", "A", "S"})
@@ -769,7 +772,7 @@ class LocusScriptsTest(unittest.TestCase):
         self.assertEqual(amb2_micro["guardrail_applied"], "ambiguity_floor_standard")
 
         amb2_complex = gt.grade_task(2, 2, 1, 2, 1, 1.4, "code")
-        self.assertIn("Adversarial Red-Team + Judge", str(amb2_complex["gates"]))
+        self.assertIn("Adversarial Red-Team + Judge", str(amb2_complex["optional_reviews"]))
 
         # 3. Risk=3 floor enforces Complex (A)
         rf = gt.grade_task(1, 3, 0, 0, 0, 1.0, "code")
@@ -781,16 +784,18 @@ class LocusScriptsTest(unittest.TestCase):
             _run("grade-task.py", "--kind", "code,infra", "--scope", "2", "--risk", "2", "--novelty", "1", "--context", "work", "--json").stdout
         )
         self.assertEqual(hybrid["badge"], "[A | code,infra]")
+        self.assertNotIn("Red-First", hybrid["preflight"])
+        self.assertIn("Tester", hybrid["gates"])
         self.assertIn("Dry-run", hybrid["gates"])
-        self.assertIn("Tier 2 code-review", hybrid["gates"])
+        self.assertIn("Tier 2 code-review", hybrid["optional_reviews"])
         self.assertNotIn("parallel_sharded", hybrid["execution_mode"])
 
-        # 5. Pure research with Coupling=0 & Scope>=2 uses parallel_readers
+        # 5. Pure research with Coupling=0 & Scope>=2 defaults to solo execution
         res_research = json.loads(
             _run("grade-task.py", "--kind", "research", "--scope", "3", "--risk", "0", "--novelty", "3", "--coupling", "0", "--ambiguity", "2", "--context", "work", "--json").stdout
         )
-        self.assertIn("parallel_readers", res_research["execution_mode"])
-        self.assertIn("Adversarial Red-Team + Judge", res_research["gates"])
+        self.assertTrue(res_research["execution_mode"].startswith("solo"))
+        self.assertIn("Adversarial Red-Team + Judge", res_research["optional_reviews"])
         self.assertNotIn("Red-First", res_research["preflight"])
 
         # 6. Reject nan / inf / 1e308 overflow / bad kind / non-int

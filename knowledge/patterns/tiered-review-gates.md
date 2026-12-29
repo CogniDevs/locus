@@ -11,12 +11,12 @@ Stuffing all coding, security, spec, and prose rules into an always-on system pr
 ### 1. Three Review Tiers
 - **Tier 0 — Always-On Baseline (0 extra reads)**: Core invariants only (no leaked secrets/PII, zero emojis, commit format, basic code cleanliness). Sufficient for trivial edits (small bugfixes, renames).
 - **Tier 1 — Milestone Sanity Check (end of sub-task)**: Run linters/typecheckers/tests + a quick 3-5 point check against the task plan. No sub-agents.
-- **Tier 2 — Final Review Gate (before PR, release, or final delivery)**: Triggered once at a major boundary. Spawns fresh-context reviewers (or runs dedicated checklists) using flat 1-hop loading.
+- **Tier 2 — Optional review**: Run only on explicit request. Apply a dedicated checklist using flat 1-hop loading.
 
 ### 2. Two-Pass Generation (Generate -> Polish)
 Separate creative/logical synthesis from strict compliance checking:
 1. **Pass 1 (Build)**: Generate code or prose freely, focusing on architecture, logic, and completeness.
-2. **Pass 2 (Gate)**: Audit the output in a clean pass against the relevant domain checklist (`code-review`, `humanizer`, `preflight`, or project style rules).
+2. **Pass 2 (if review requested)**: Audit the output in a clean pass against the relevant domain checklist (`code-review`, `humanizer`, `preflight`, or project style rules).
 
 ### 3. Flat 1-Hop Routing, Dynamic Checklists & Token Guardrails
 - **Max 1 Hop**: Route directly from the task type to the specific checklist/skill. Never chain `router -> hub -> meta-skill -> sub-checklist`.
@@ -26,7 +26,7 @@ Separate creative/logical synthesis from strict compliance checking:
 
 ### 4. End-to-End Feature Funnel (`Phase 0 -> Developer -> Tester -> User-Simulator`)
 
-Do NOT run three agent personas in parallel on every iteration (burns tokens and loops on trivial bugs). Use a **sequential funnel** anchored by Phase 0 upfront and ending with a single User-Simulator gate at Tier 2:
+Do NOT run three agent personas in parallel on every iteration (burns tokens and loops on trivial bugs). Use a **sequential funnel** anchored by Phase 0 upfront and ending with a user-facing smoke test when applicable, independent of optional review:
 
 1. **Auto-Trigger Heuristic (When the agent SHOULD invoke User-Simulator)**:
    - **Enable** when the deliverable changes user-facing UX, CLI ergonomics, bot/API flows, multi-step onboarding, error messages, or fulfills an open-ended goal ("make it convenient / clear").
@@ -41,7 +41,7 @@ Do NOT run three agent personas in parallel on every iteration (burns tokens and
      - Developer fixes them -> run **Delta Check** only on those points, then deliver.
 
 ### 5. Adversarial Red-Team + Judge (Tier 2, Ambiguous / High-Stakes Outputs)
-A single session is poor at judging its own work. Use this **once at Tier 2** for high-stakes architecture, research, or prose without deterministic tests (keep `code-review` `Standards` and `Spec` axes separate; use `Judge` only to filter Red-Team critic outputs):
+A single session is poor at judging its own work. On explicit request, use this **once at Tier 2** for high-stakes architecture, research, or prose without deterministic tests (keep `code-review` `Standards` and `Spec` axes separate; use `Judge` only to filter Red-Team critic outputs):
 1. **Orthogonal Red-Team Critics (2–4)**: Spawn fresh-context critics with distinct lenses (e.g., assumptions/correctness, edge-cases/completeness, contradictions/hygiene). Cap each critic at **<= 5 concrete findings** with exact `file:line` citations or command outputs.
 2. **Judge Gate**: Pass critic reports to one fresh **Judge** pass to filter false positives and noise (spot-checking only disputed claims), returning actionable must-fix items for **1 Cycle + Delta** resolution.
 3. **Process over Lucky Guess**: Weight verification by *how* the answer was reached (primary sources, real tool checks), not just whether a final number looks plausible.
